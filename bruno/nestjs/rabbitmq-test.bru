@@ -1,0 +1,29 @@
+meta {
+  name: NestJS - Publish RabbitMQ test message
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/rabbitmq/test
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "message": "Hello from NestJS"
+  }
+}
+
+tests {
+  test("Message accepted by RabbitMQ", function () {
+    expect(res.getStatus()).to.equal(202);
+    expect(res.getBody().status).to.equal("queued");
+  });
+}
