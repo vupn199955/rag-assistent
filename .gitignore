@@ -7,3 +7,4 @@
 *.tsbuildinfo
 __pycache__/
 .storage
+/be-node/generated/
