@@ -43,20 +43,22 @@ This keeps the existing PostgreSQL volume; back up important data before changin
 images. The database credentials on an existing volume are not updated by changing
 `.env`. The initialization command uses the configured PostgreSQL superuser.
 
-From `be-node`, apply the checked-in application migration and generate the client:
+From `be-node`, install dependencies and apply the checked-in application migrations:
 
 ```sh
 npm install
 npm run db:migrate:deploy
-npm run db:generate
 ```
 
 For a schema change during development, edit `prisma/schema.prisma` and run
 `npm run db:migrate:dev -- --name describe_change`. Use `npm run db:migrate:deploy`
 in deployment and `npm run db:migrate:status` to inspect migration status.
-Prisma reads `DATABASE_URL` from the root `.env` or the process environment. The
-initial `Document` model is a foundation only: uploads do not yet create records.
-See the Python README for its independent Alembic migrations.
+Prisma and NestJS use the process environment first, then `be-node/.env`, then
+the repository-root `.env`.
+Build, development start, lint, and test commands generate the Prisma client
+automatically. Client generation works without a database URL.
+The migrations create the `Document` table and the `nest_outbox` schema in the
+application database. See the Python README for its independent Alembic migrations.
 
 ## RabbitMQ test queue
 
@@ -134,11 +136,14 @@ Alternatively, open `bruno/nestjs/upload-pdf.bru` and select a local PDF in
 Content-Type boundary.
 
 The server creates `.storage/` at the repository root and saves uploads as
-`<uuid>.pdf`, independently of the working directory. The folder is Git-ignored.
-HTTP `201` returns:
+`<uuid>.pdf`, independently of the working directory. For a different location,
+set `UPLOAD_STORAGE_PATH` to the same absolute directory for Node and Python.
+The worker needs read access to that directory. HTTP `201` confirms the file
+was saved and the document and outbox event were committed to Postgres.
 
 ```json
 {
+  "id": "86e262cc-39bc-4caf-a42a-2e6ce313b3c9",
   "filename": "86e262cc-39bc-4caf-a42a-2e6ce313b3c9.pdf",
   "originalName": "document.pdf",
   "size": 1234,
@@ -146,9 +151,17 @@ HTTP `201` returns:
 }
 ```
 
-Missing, extra, or invalid files return `400`; oversized uploads return `413`;
-storage failures return `500`. Uploads only save files; they do not publish
-RabbitMQ events or process PDF content.
+Missing, extra, or invalid files return `400`. Oversized uploads return `413`.
+File or database failures return `500`.
+
+The outbox publishes `document.uploaded` to the durable `document_uploads` queue
+with broker confirmation and retries unroutable messages. The event uses the
+NestJS `pattern` and `data` envelope. The outbox supplies `data.id`, `data.topic`,
+and `data.createdAt` (epoch milliseconds). `data.payload` contains `documentId`, `filename`, and
+`originalName`. The outbox retries broker failures after upload and records
+exhausted publishes in `nest_outbox.dead_letters` in the application database.
+Use the document ID to correlate the application record and worker logs.
+PDF extraction and embedding run asynchronously in the Python worker.
 
 ## Project setup
 

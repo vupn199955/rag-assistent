@@ -1,10 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { RABBITMQ_CLIENT } from '../src/rabbitmq/rabbitmq.service.js';
 import { of } from 'rxjs';
 import { AppModule } from './../src/app.module.js';
+import { PrismaService } from '../src/database/prisma.module.js';
+import { UploadEventTransport } from '../src/upload/upload-event.transport.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -19,6 +22,12 @@ describe('AppController (e2e)', () => {
         close: vi.fn(),
         emit: vi.fn(() => of(undefined)),
       })
+      .overrideProvider(UploadEventTransport)
+      .useValue({ publish: vi.fn() })
+      .overrideProvider(PrismaService)
+      .useValue({})
+      .overrideProvider(PostgresOutboxStore)
+      .useValue({})
       .compile();
 
     app = moduleFixture.createNestApplication();

@@ -30,12 +30,24 @@ uv run --env-file ../.env alembic current
 Create a future migration with `uv run --env-file ../.env alembic revision -m
 "describe change"`, edit the generated migration, and run `upgrade head` again.
 Use `upgrade head` in deployments with `VECTOR_DATABASE_URL` set in the process
-environment. The initial migration enables pgvector; it intentionally does not
-create embedding tables until an embedding model and dimensions are chosen.
-The migration's downgrade leaves the extension installed so an extension that
-predated the migration is not removed.
+environment. The migrations enable pgvector and create `document_embeddings`.
+Each row contains the document ID, source filename, page number, chunk text,
+model, and 768-dimensional embedding. The cosine index supports RAG retrieval.
 
 ## RabbitMQ worker
+
+Start PostgreSQL and RabbitMQ, then apply the Node Prisma migrations and the
+Python Alembic migrations. Start [Ollama](https://docs.ollama.com/) locally and
+pull the embedding model:
+
+```sh
+ollama pull nomic-embed-text:v1.5
+```
+
+Set `OLLAMA_BASE_URL` in the root `.env` if Ollama listens somewhere other than
+`http://127.0.0.1:11434`. Both backends use the repository-root `.storage`
+directory by default. If deployed separately, give both access to the same
+directory and set the absolute `UPLOAD_STORAGE_PATH` for each process.
 
 Run the standalone consumer from `be-python`, independently of FastAPI:
 
@@ -48,7 +60,21 @@ Start the broker with `npm run rabbitmq:up` from `be-node`, and start the NestJS
 
 POST `{"message":"Hello from NestJS"}` to `http://127.0.0.1:3001/rabbitmq/test`, or use the Bruno request. The worker decodes the NestJS `test.message` envelope, logs its UUID and text, then acknowledges it. It declares the same durable queue, uses prefetch `1`, and reconnects after broker interruptions. Stop it with Ctrl-C or SIGTERM.
 
-Malformed or unsupported messages are logged and rejected without requeueing; this demo has no dead-letter queue. Unacknowledged messages can be redelivered, so future handlers with side effects must account for duplicate deliveries. No database writes or job-status API are included.
+The worker also consumes `document.uploaded` from `document_uploads`. It extracts
+PDF text locally using Docling, embeds overlapping page chunks in Ollama, and
+acknowledges the delivery after all rows commit. Docling may download its PDF
+layout and table model weights on the first run. This pipeline indexes new
+uploads with a text layer. It leaves original files on disk and skips a
+document whose vectors have already been committed.
+
+Malformed events, unreadable PDFs, and PDFs without indexable text go to
+`document_uploads.dead`. Temporary failures are retried with a delay, up to the
+quorum queue's delivery limit. Inspect failed messages in RabbitMQ Management
+and use the worker logs to find the reason by document ID. After correcting the
+cause of a temporary failure, republish the original JSON as a persistent message
+to the RabbitMQ default exchange with routing key `document_uploads`, then remove
+the original dead-letter message. The demo `test_queue` still rejects malformed
+test events without requeueing.
 
 Run worker tests:
 

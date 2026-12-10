@@ -8,3 +8,4 @@
 __pycache__/
 .storage
 /be-node/generated/
+/be-node/src/generated/
