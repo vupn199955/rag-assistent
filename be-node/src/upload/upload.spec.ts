@@ -1,10 +1,13 @@
 import { type INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Outbox, OutboxModule } from '@nestjs/outbox';
 import { Test } from '@nestjs/testing';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
+import { PrismaService } from '../database/prisma.module.js';
 import { MAX_PDF_SIZE } from './upload.controller.js';
 import { UploadModule } from './upload.module.js';
 import { UPLOAD_STORAGE_PATH } from './upload.service.js';
@@ -17,11 +20,33 @@ describe('PDF upload', () => {
   let app: INestApplication;
   let directory: string;
   let storage: string;
+  const transaction = { document: { create: vi.fn() } };
+  const db = {
+    $transaction: vi.fn((write: (tx: typeof transaction) => Promise<void>) =>
+      write(transaction),
+    ),
+  };
+  const outbox = { add: vi.fn(), notify: vi.fn() };
+
+  function testingModule() {
+    return Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        OutboxModule.forRoot({ relay: { enabled: false } }),
+        UploadModule,
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(db)
+      .overrideProvider(Outbox)
+      .useValue(outbox);
+  }
 
   beforeEach(async () => {
+    vi.clearAllMocks();
     directory = await mkdtemp(join(tmpdir(), 'rag-upload-'));
     storage = join(directory, '.storage');
-    const module = await Test.createTestingModule({ imports: [UploadModule] })
+    const module = await testingModule()
       .overrideProvider(UPLOAD_STORAGE_PATH)
       .useValue(storage)
       .compile();
@@ -36,19 +61,27 @@ describe('PDF upload', () => {
 
   async function expectNoUploads() {
     await expect(readdir(directory)).resolves.toEqual([]);
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalled();
   }
 
   it('uses repository-root storage independently of the working directory', async () => {
-    const module = await Test.createTestingModule({
-      imports: [UploadModule],
-    }).compile();
+    const module = await testingModule().compile();
     expect(module.get(UPLOAD_STORAGE_PATH)).toBe(
       resolve(fileURLToPath(new URL('../../../', import.meta.url)), '.storage'),
     );
     await module.close();
   });
 
-  it('creates storage and saves exact bytes with response metadata', async () => {
+  it('saves exact bytes and records metadata and the event in one transaction', async () => {
+    outbox.add.mockImplementationOnce(
+      async (_tx, event: { payload: { filename: string } }) => {
+        expect(await readFile(join(storage, event.payload.filename))).toEqual(
+          pdf,
+        );
+        expect(outbox.notify).not.toHaveBeenCalled();
+      },
+    );
     const response = await request(app.getHttpServer())
       .post('/upload')
       .attach('file', pdf, {
@@ -57,13 +90,51 @@ describe('PDF upload', () => {
       })
       .expect(201);
     expect(response.body).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       filename: expect.stringMatching(/^[0-9a-f-]{36}\.pdf$/),
       originalName: 'document.PDF',
       size: pdf.length,
       mimetype: 'application/pdf',
     });
-    expect(await readFile(join(storage, response.body.filename))).toEqual(pdf);
+    expect(response.body.filename).toBe(`${response.body.id}.pdf`);
+    expect(transaction.document.create).toHaveBeenCalledWith({
+      data: response.body,
+    });
+    expect(outbox.add).toHaveBeenCalledWith(transaction, {
+      topic: 'document.uploaded',
+      payload: {
+        documentId: response.body.id,
+        filename: response.body.filename,
+        originalName: 'document.PDF',
+      },
+    });
+    expect(outbox.notify).toHaveBeenCalledOnce();
     expect(await readdir(storage)).toEqual([response.body.filename]);
+  });
+
+  it('removes the file and does not wake the relay if the transaction rolls back', async () => {
+    outbox.add.mockRejectedValueOnce(new Error('outbox insert failed'));
+    await request(app.getHttpServer())
+      .post('/upload')
+      .attach('file', pdf, 'document.pdf')
+      .expect(500);
+
+    expect(await readdir(storage)).toEqual([]);
+    expect(outbox.notify).not.toHaveBeenCalled();
+  });
+
+  it('preserves the file if the transaction commit outcome is unknown', async () => {
+    db.$transaction.mockImplementationOnce(async (write) => {
+      await write(transaction);
+      throw new Error('connection closed during commit');
+    });
+    await request(app.getHttpServer())
+      .post('/upload')
+      .attach('file', pdf, 'document.pdf')
+      .expect(500);
+
+    expect(await readdir(storage)).toHaveLength(1);
+    expect(outbox.notify).not.toHaveBeenCalled();
   });
 
   it('does not overwrite repeated original filenames or trust path components', async () => {
@@ -154,5 +225,6 @@ describe('PDF upload', () => {
     expect(response.body.message).toBe('Unable to store uploaded PDF');
     expect(await readFile(storage, 'utf8')).toBe('blocked');
     expect(await readdir(directory)).toEqual(['.storage']);
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
 });

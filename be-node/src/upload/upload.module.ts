@@ -1,16 +1,21 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { fileURLToPath } from 'node:url';
+import { PrismaModule } from '../database/prisma.module.js';
 import { UploadController } from './upload.controller.js';
 import { UPLOAD_STORAGE_PATH, UploadService } from './upload.service.js';
 
 @Module({
+  imports: [PrismaModule],
   controllers: [UploadController],
   providers: [
     UploadService,
     {
       provide: UPLOAD_STORAGE_PATH,
-      // src/upload and dist/upload have the same depth relative to the repo.
-      useValue: fileURLToPath(new URL('../../../.storage', import.meta.url)),
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        config.get<string>('UPLOAD_STORAGE_PATH') ??
+        fileURLToPath(new URL('../../../.storage', import.meta.url)),
     },
   ],
 })
