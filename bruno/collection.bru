@@ -1,0 +1,18 @@
+meta {
+  name: RAG Assistant API
+}
+
+vars:pre-request {
+  baseUrl: http://127.0.0.1:3001
+}
+
+docs {
+  # RAG Assistant API
+  
+  Local Bruno requests for the NestJS and FastAPI services.
+  
+  - NestJS: `{{baseUrl}}` (default port 3001)
+  - FastAPI: `http://127.0.0.1:8000` (default port 8000)
+  
+  Start the corresponding backend before sending its request.
+}
