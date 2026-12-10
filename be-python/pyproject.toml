@@ -1,0 +1,21 @@
+[project]
+name = "be-python"
+version = "0.1.0"
+description = "Python backend for the RAG Assistant"
+readme = "README.md"
+authors = [
+    { name = "Kai" }
+]
+requires-python = ">=3.15.3"
+dependencies = [
+    "docling==2.157.0",
+    "fastapi[standard-no-fastapi-cloud-cli]==0.166.0",
+    "llama-index==0.14.26",
+]
+
+[tool.fastapi]
+entrypoint = "be_python.main:app"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
