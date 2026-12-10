@@ -25,6 +25,39 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## PDF uploads
+
+`POST /upload` accepts one multipart file under the `file` field, up to 10 MiB
+(10,485,760 bytes). The file must be nonempty, have a `.pdf` extension (case
+insensitive), use MIME type `application/pdf`, and start with the PDF header
+signature. This checks the format signature, not the complete PDF structure.
+
+```sh
+curl -i http://127.0.0.1:3001/upload \
+  -F 'file=@/path/to/document.pdf;type=application/pdf'
+```
+
+Alternatively, open `bruno/nestjs/upload-pdf.bru` and select a local PDF in
+**Body > Multipart Form > file** before sending. Let Bruno set the multipart
+Content-Type boundary.
+
+The server creates `.storage/` at the repository root and saves uploads as
+`<uuid>.pdf`, independently of the working directory. The folder is Git-ignored.
+HTTP `201` returns:
+
+```json
+{
+  "filename": "86e262cc-39bc-4caf-a42a-2e6ce313b3c9.pdf",
+  "originalName": "document.pdf",
+  "size": 1234,
+  "mimetype": "application/pdf"
+}
+```
+
+Missing, extra, or invalid files return `400`; oversized uploads return `413`;
+storage failures return `500`. Uploads only save files; they do not publish
+RabbitMQ events or process PDF content.
+
 ## Project setup
 
 ```bash
