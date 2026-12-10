@@ -19,7 +19,11 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "rabbitmq:up": "docker compose -f ../compose.yaml --env-file ../.env up -d --wait rabbitmq"
+    "rabbitmq:up": "docker compose -f ../compose.yaml --env-file ../.env up -d --wait rabbitmq",
+    "db:generate": "prisma generate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -27,8 +31,10 @@
     "@nestjs/core": "^12.0.1",
     "@nestjs/microservices": "^12.6.3",
     "@nestjs/platform-express": "^12.0.1",
+    "@prisma/client": "^7.10.1",
     "amqp-connection-manager": "^5.0.1",
     "amqplib": "^2.4.3",
+    "dotenv": "^18.0.10",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
@@ -44,6 +50,7 @@
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
     "prettier": "^3.4.2",
+    "prisma": "^7.10.1",
     "source-map-support": "^0.5.21",
     "supertest": "^7.0.0",
     "typescript": "^6.0.2",

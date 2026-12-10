@@ -11,6 +11,30 @@ The health endpoint is `http://127.0.0.1:8000/health`, and the API docs are at `
 
 If uv cannot download the pinned interpreter, install [Python 3.15.3](https://www.python.org/downloads/release/python-3153/) and run `uv sync --locked --python 3.15.3`. Docling may compile native dependencies when wheels are unavailable.
 
+## Embedding database migrations
+
+The embedding database uses pgvector on PostgreSQL and has its own Alembic
+migration history, independent of Prisma. Follow the database setup in the Node
+README first, including adding `VECTOR_DATABASE_URL` to the root `.env` and
+running `./scripts/init-databases.sh`. The URL uses the `postgresql+psycopg://`
+SQLAlchemy scheme and points to `rag_embeddings`.
+
+From `be-python`, apply migrations and check the current revision:
+
+```sh
+uv sync --locked
+uv run --env-file ../.env alembic upgrade head
+uv run --env-file ../.env alembic current
+```
+
+Create a future migration with `uv run --env-file ../.env alembic revision -m
+"describe change"`, edit the generated migration, and run `upgrade head` again.
+Use `upgrade head` in deployments with `VECTOR_DATABASE_URL` set in the process
+environment. The initial migration enables pgvector; it intentionally does not
+create embedding tables until an embedding model and dimensions are chosen.
+The migration's downgrade leaves the extension installed so an extension that
+predated the migration is not removed.
+
 ## RabbitMQ worker
 
 Run the standalone consumer from `be-python`, independently of FastAPI:

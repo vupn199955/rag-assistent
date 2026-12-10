@@ -25,6 +25,39 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Application database migrations
+
+PostgreSQL also hosts a separate Python embedding database. Copy the database
+URL examples from the root `.env.example` into the root `.env`, replacing the
+password in both URLs with the URL-encoded `POSTGRES_PASSWORD`. Existing process
+variables take precedence. From the repository root, start or recreate the
+PostgreSQL service using the pgvector-enabled PostgreSQL 19 image, then create
+the Python database (this command is safe to repeat on an existing volume):
+
+```sh
+docker compose --env-file .env up -d --wait postgres
+./scripts/init-databases.sh
+```
+
+This keeps the existing PostgreSQL volume; back up important data before changing
+images. The database credentials on an existing volume are not updated by changing
+`.env`. The initialization command uses the configured PostgreSQL superuser.
+
+From `be-node`, apply the checked-in application migration and generate the client:
+
+```sh
+npm install
+npm run db:migrate:deploy
+npm run db:generate
+```
+
+For a schema change during development, edit `prisma/schema.prisma` and run
+`npm run db:migrate:dev -- --name describe_change`. Use `npm run db:migrate:deploy`
+in deployment and `npm run db:migrate:status` to inspect migration status.
+Prisma reads `DATABASE_URL` from the root `.env` or the process environment. The
+initial `Document` model is a foundation only: uploads do not yet create records.
+See the Python README for its independent Alembic migrations.
+
 ## RabbitMQ test queue
 
 The root Compose file runs RabbitMQ. NestJS declares the durable `test_queue` queue at startup and publishes persistent events; a separate Python worker consumes them.
