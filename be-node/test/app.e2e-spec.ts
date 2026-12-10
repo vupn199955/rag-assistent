@@ -2,6 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { RABBITMQ_CLIENT } from '../src/rabbitmq/rabbitmq.service.js';
+import { of } from 'rxjs';
 import { AppModule } from './../src/app.module.js';
 
 describe('AppController (e2e)', () => {
@@ -10,7 +12,14 @@ describe('AppController (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(RABBITMQ_CLIENT)
+      .useValue({
+        connect: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn(),
+        emit: vi.fn(() => of(undefined)),
+      })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -21,6 +30,25 @@ describe('AppController (e2e)', () => {
       .get('/')
       .expect(200)
       .expect('Hello World!');
+  });
+
+  it('/rabbitmq/test (POST)', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/rabbitmq/test')
+      .send({ message: 'Hello from NestJS' })
+      .expect(202);
+    expect(response.body).toEqual({
+      id: expect.any(String),
+      queue: 'test_queue',
+      status: 'queued',
+    });
+  });
+
+  it('/rabbitmq/test rejects invalid input', async () => {
+    await request(app.getHttpServer())
+      .post('/rabbitmq/test')
+      .send({ message: ' ' })
+      .expect(400);
   });
 
   afterEach(async () => {

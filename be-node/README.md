@@ -25,6 +25,65 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## RabbitMQ test queue
+
+The root Compose file runs RabbitMQ. NestJS declares the durable `test_queue` queue at startup and publishes persistent events; a separate Python worker consumes them.
+
+The root `.env` must contain the variables shown in `.env.example`. Set `RABBITMQ_USER` and `RABBITMQ_PASSWORD`, and use the same credentials in `RABBITMQ_URL` (URL-encode reserved characters). NestJS reads the root `.env`; process environment variables take precedence. The queue defaults to `test_queue` in both backends.
+
+From `be-node`:
+
+```sh
+npm install
+npm run rabbitmq:up
+npm run start:dev
+```
+
+From `be-python`, in another terminal:
+
+```sh
+uv sync --locked
+uv run --env-file ../.env python -m be_python.worker
+```
+
+Publish a message using `bruno/nestjs/rabbitmq-test.bru` or:
+
+```sh
+curl -i http://127.0.0.1:3001/rabbitmq/test \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Hello from NestJS"}'
+```
+
+The API returns HTTP `202` and `{ "id": "<uuid>", "queue": "test_queue", "status": "queued" }` after broker confirmation. The worker logs the same ID and text, then acknowledges the message. You can publish before starting the worker to see messages remain queued.
+
+RabbitMQ management is at http://127.0.0.1:15672 using the credentials in the root `.env`. AMQP is on port `5672`. Broker data persists in the Compose volume. Credentials initialize a new volume; editing `.env` does not change an existing broker user.
+
+The API accepts nonblank text of at most 4,096 characters. Invalid bodies return `400`; publish failures or a five-second confirmation timeout return `503`. Startup requires RabbitMQ and fails after ten seconds if it cannot initialize. A publish timeout can occur after broker acceptance, so retrying can create duplicates. Messages use at-least-once delivery.
+
+The wire format is NestJS's JSON event envelope:
+
+```json
+{
+  "pattern": "test.message",
+  "data": {
+    "id": "86e262cc-39bc-4caf-a42a-2e6ce313b3c9",
+    "message": "Hello from NestJS",
+    "createdAt": "2026-12-10T12:00:00.000Z"
+  }
+}
+```
+
+Focused checks:
+
+```sh
+npm run build
+npm run lint
+npm test
+npm run test:e2e
+```
+
+HTTP tests replace the broker client with a mock; use the steps above to verify the real broker and Python worker together.
+
 ## PDF uploads
 
 `POST /upload` accepts one multipart file under the `file` field, up to 10 MiB

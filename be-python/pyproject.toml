@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.15.3"
 dependencies = [
+    "aio-pika>=10.2.3",
     "docling==2.157.0",
     "fastapi[standard-no-fastapi-cloud-cli]==0.166.0",
     "llama-index==0.14.26",
