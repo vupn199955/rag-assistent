@@ -6,3 +6,4 @@
 /be-python/.venv/
 *.tsbuildinfo
 __pycache__/
+.storage
