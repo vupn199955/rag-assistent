@@ -1,0 +1,8 @@
+/.env
+/be-node/dist/
+/be-node/node_modules/
+/be-node/coverage/
+/be-node/.env
+/be-python/.venv/
+*.tsbuildinfo
+__pycache__/
