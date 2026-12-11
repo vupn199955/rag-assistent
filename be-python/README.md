@@ -83,6 +83,61 @@ Run worker tests:
 uv run --locked python -m unittest discover -s tests -v
 ```
 
+## Validate ingestion against pgvector
+
+The normal unit suite skips database integration tests unless
+`TEST_VECTOR_DATABASE_URL` is set. Use a dedicated database whose name ends in
+`_test`; the suite rejects application database names. For the Docker stack,
+create the database once from the repository root:
+
+```sh
+docker compose exec postgres createdb -U rag rag_embeddings_test
+```
+
+From `be-python`, run the full suite with the test database URL (replace the
+password with your local PostgreSQL password):
+
+```sh
+TEST_VECTOR_DATABASE_URL='postgresql+psycopg://rag:YOUR_PASSWORD@127.0.0.1:5433/rag_embeddings_test' \
+  uv run --locked python -m unittest discover -s tests -v
+```
+
+The integration suite applies the existing Alembic migrations in a unique
+temporary schema, tests 17-chunk batching and metadata, real insert rollback and
+retry, concurrent duplicate writes, consumer acknowledgement after commit, the
+cosine HNSW index, and nearest-neighbor SQL. It drops its schema and fixtures on
+completion, including failed assertions. External extraction and embedding are
+stubbed in this suite; PostgreSQL and pgvector are real.
+
+## Live upload smoke test
+
+Start the stack following the root README, including database migrations and the
+`python-worker`. Ensure the worker can reach LlamaCloud and Ollama, and pull
+`nomic-embed-text:v1.5`. For a host worker, use the worker command above instead
+of running a second consumer alongside the Docker worker. From `be-python`:
+
+```sh
+uv run --locked --env-file ../.env python scripts/smoke_ingestion.py
+```
+
+The script checks Ollama model availability and the embedding table, generates
+a two-page synthetic PDF in memory, uploads it through NestJS `POST /upload`,
+and polls for committed vectors. It checks page coverage, chunk ordering, source
+metadata, the model, 768 dimensions, and a cosine self-match query. Override
+`--api-url` or `--timeout` (default 420 seconds) if needed. This uses the real
+LlamaCloud service and may incur parsing charges.
+
+The script prints the document ID and retains the uploaded document, application
+record, and vectors for inspection. A passing result verifies persistence;
+confirm the matching `Indexed PDF` worker log and an acknowledged delivery in
+RabbitMQ as well. On timeout inspect `document_uploads`,
+`document_uploads.dead`, and worker logs using that ID. HTTP `201` by itself only
+confirms upload, not successful indexing.
+
+PostgreSQL maintains the HNSW index automatically as vectors are inserted; no
+separate indexing job is needed. These checks establish ingestion correctness,
+not retrieval quality or a search API.
+
 ## Code structure
 
 The API and worker are independent processes assembled at their entry points:
