@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
+import { corsOptions } from '../cors.js';
 import { PrismaService } from '../database/prisma.module.js';
 import { MAX_PDF_SIZE } from './upload.controller.js';
 import { UploadModule } from './upload.module.js';
@@ -51,6 +52,7 @@ describe('PDF upload', () => {
       .useValue(storage)
       .compile();
     app = module.createNestApplication({ logger: false });
+    app.enableCors(corsOptions());
     await app.init();
   });
 
@@ -64,6 +66,32 @@ describe('PDF upload', () => {
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(outbox.add).not.toHaveBeenCalled();
   }
+
+  it.each(['http://localhost:3000', 'http://127.0.0.1:3000'])(
+    'allows browser upload preflight from %s',
+    async (origin) => {
+      await request(app.getHttpServer())
+        .options('/upload')
+        .set('Origin', origin)
+        .set('Access-Control-Request-Method', 'POST')
+        .expect('Access-Control-Allow-Origin', origin)
+        .expect(204);
+    },
+  );
+
+  it('does not permit an unlisted browser origin', async () => {
+    const response = await request(app.getHttpServer())
+      .options('/upload')
+      .set('Origin', 'https://unlisted.example')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('supports a configured origin allowlist', () => {
+    expect(corsOptions(' https://app.example, https://other.example, ').origin)
+      .toEqual(['https://app.example', 'https://other.example']);
+    expect(corsOptions('').origin).toEqual([]);
+  });
 
   it('uses repository-root storage independently of the working directory', async () => {
     const module = await testingModule().compile();
@@ -197,7 +225,7 @@ describe('PDF upload', () => {
     await expectNoUploads();
   });
 
-  it('accepts exactly 10 MiB', async () => {
+  it('accepts exactly 100 MB', async () => {
     const content = Buffer.alloc(MAX_PDF_SIZE, 32);
     pdf.copy(content);
     await request(app.getHttpServer())
@@ -206,7 +234,7 @@ describe('PDF upload', () => {
       .expect(201);
   });
 
-  it('rejects uploads larger than 10 MiB without writing files', async () => {
+  it('rejects uploads larger than 100 MB without writing files', async () => {
     const content = Buffer.alloc(MAX_PDF_SIZE + 1, 32);
     pdf.copy(content);
     await request(app.getHttpServer())
