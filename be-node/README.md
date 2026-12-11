@@ -124,8 +124,12 @@ HTTP tests replace the broker client with a mock; use the steps above to verify 
 
 ## PDF uploads
 
-`POST /upload` accepts one multipart file under the `file` field, up to 10 MiB
-(10,485,760 bytes). The file must be nonempty, have a `.pdf` extension (case
+Browser requests use the `CORS_ORIGINS` comma-separated allowlist. It defaults to
+`http://localhost:3000,http://127.0.0.1:3000`. Configure exact frontend origins
+without trailing slashes for other environments.
+
+`POST /upload` accepts one multipart file under the `file` field, up to 100 MB
+(100,000,000 bytes). The file must be nonempty, have a `.pdf` extension (case
 insensitive), use MIME type `application/pdf`, and start with the PDF header
 signature. This checks the format signature, not the complete PDF structure.
 

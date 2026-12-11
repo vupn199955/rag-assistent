@@ -7,7 +7,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { UploadService } from './upload.service.js';
 
-export const MAX_PDF_SIZE = 10 * 1024 * 1024;
+export const MAX_PDF_SIZE = 100_000_000;
 
 @Controller('upload')
 export class UploadController {
