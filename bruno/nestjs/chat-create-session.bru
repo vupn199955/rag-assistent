@@ -1,0 +1,35 @@
+meta {
+  name: NestJS - Create chat session
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/chat/sessions
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("chatSessionId", res.getBody().id);
+  }
+}
+
+tests {
+  test("Session created", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().id).to.be.a("string");
+    expect(res.getBody().title).to.equal("New chat");
+  });
+}
+
+docs {
+  Creates a persistent Node session after Python validates chat configuration.
+  Saves chatSessionId as a runtime variable for the message/history requests.
+  Configure LLM_MODEL and LLM_API_KEY in the root .env and restart the Python API first.
+}

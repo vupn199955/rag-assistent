@@ -189,6 +189,68 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## Chat sessions and streaming answers
+
+Node owns chat sessions and history in PostgreSQL. Python owns retrieval and model
+generation and receives completed conversation pairs with every message. Set
+`PYTHON_API_BASE_URL` (host default `http://localhost:8000`, Compose
+`http://be-python:8000`). LLM credentials belong only to Python. Apply the
+checked-in migration with `npm run db:migrate:deploy` before serving chat requests.
+
+| Method | Route | Result |
+| --- | --- | --- |
+| POST | `/chat/sessions` | Initialize Python, persist a session, return `201` with its ID/title/timestamps. |
+| GET | `/chat/sessions?limit=30&cursor=...` | `{items,nextCursor}` ordered by most recent activity. |
+| GET | `/chat/sessions/:id/messages?limit=30&cursor=...` | `{items,nextCursor}`; newest page in chronological order, cursor loads older messages to prepend. |
+| POST | `/chat/sessions/:id/messages` | Body `{clientMessageId:"<uuid>",content:"Question"}`; streaming SSE response. |
+
+Session cursors are opaque. Message cursors are the oldest message ID in the
+returned page. Limits accept 1–100. Sessions are shared in this local application;
+there is no authentication or per-user ownership yet.
+
+The message stream emits `meta`, `sources`, `delta`, and a terminal `done` or
+`error`. Each event's `data` is JSON. `delta` carries `{text}`. Sources include
+`id`, `documentId`, `filename`, `page`, `chunkIndex`, and `excerpt`. The `done`
+event is emitted only after the final answer is committed. It carries
+`assistantMessageId`, `status`, `model`, `finishReason`, and nullable
+`usage:{promptTokens,completionTokens,totalTokens}`. Missing usage means unknown,
+not zero. Heartbeat comments arrive every 15 seconds when the reader can accept
+them. Use streaming `fetch()` rather than `EventSource`, which cannot POST a body.
+
+Each session permits one active answer. Concurrent requests and repeated
+`clientMessageId` submissions return `409`; duplicate responses include the
+existing message IDs. Reload history instead of automatically replaying a POST.
+Questions accept 1–10,000 characters. Node supplies up to 20 completed user/answer
+pairs, bounded to 60,000 characters, and excludes failed/interrupted pairs.
+
+Stopping or disconnecting aborts Python and retains partial text marked
+`interrupted`; generation/provider/output-limit failures retain text marked
+`failed`. Progress is checkpointed on incoming text at most once per second and
+saved on normal shutdown. A process crash can lose the last uncheckpointed text,
+including text received before a silent upstream period. A database
+lease fences stale writers and recovers expired generations every 30 seconds and
+on history reads or the next send. Configure `CHAT_REQUEST_TIMEOUT_SECONDS`
+(default 180) and `CHAT_GENERATION_LEASE_SECONDS` (default request timeout + 30).
+The lease must exceed the request timeout by at least 10 seconds. History after a
+crash may remain `streaming` until its lease expires.
+
+Chat metrics at `/metrics` cover session creation, generation outcomes independent
+of HTTP status, active streams, total duration, time to first answer token,
+persistence failures, and lease recovery. Correlated structured log payloads
+contain request/session/message IDs and outcomes, never question text, retrieved
+passages, or credentials. Grafana dashboards and alert rules live in the root
+`monitoring/` directory.
+
+The optional repository integration suite requires `TEST_DATABASE_URL` targeting
+a database whose name ends in `_test`. It creates and drops a random isolated
+schema, applies the chat migration there, and verifies concurrent claims,
+deduplication, insert rollback, partial recovery, stale-writer fencing, history
+filtering, and pagination:
+
+```sh
+TEST_DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1:5433/rag_assistant_chat_test' npm test -- src/chat/chat.repository.integration.spec.ts
+```
+
 ## Run tests
 
 ```bash

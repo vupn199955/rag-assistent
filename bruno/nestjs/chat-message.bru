@@ -1,0 +1,35 @@
+meta {
+  name: NestJS - Stream chat message
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/chat/sessions/{{chatSessionId}}/messages
+  body: json
+  auth: inherit
+}
+
+headers {
+  Accept: text/event-stream
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "clientMessageId": "{{$randomUUID}}",
+    "content": "What are the main points in the uploaded PDFs? Cite the sources."
+  }
+}
+
+script:pre-request {
+  req.setTimeout(200000);
+}
+
+docs {
+  Run Create chat session first. Each send generates a fresh clientMessageId;
+  reusing an ID returns 409 instead of starting another paid generation.
+  The SSE body contains meta, sources, delta and a terminal done or error event.
+  HTTP 200 alone does not mean that generation succeeded. Use curl -N to inspect
+  incremental delivery if your Bruno version buffers the response display.
+}
