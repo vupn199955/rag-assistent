@@ -11,10 +11,13 @@ dependencies = [
     "aio-pika>=10.2.3",
     "alembic>=1.20.1",
     "fastapi[standard-no-fastapi-cloud-cli]==0.166.0",
+    "httpx>=0.29.0",
+    "litellm>=1.113.2",
     "llama-cloud>=2.8",
+    "openai>=3.66.0",
     "prometheus-client>=0.26.0",
     "psycopg[binary]>=3.3.10",
-    "sqlalchemy>=2.1.10",
+    "sqlalchemy[asyncio]>=2.1.10",
 ]
 
 [tool.fastapi]

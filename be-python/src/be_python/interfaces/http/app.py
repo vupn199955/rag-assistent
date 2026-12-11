@@ -1,6 +1,8 @@
 """HTTP application and routes."""
 
 import time
+import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -8,6 +10,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send, Message
 
 from be_python.interfaces.metrics import HttpMetrics
+from be_python.interfaces.http.chat import router as chat_router
 
 
 class MetricsMiddleware:
@@ -39,8 +42,31 @@ class MetricsMiddleware:
 
 
 metrics = HttpMetrics()
-app = FastAPI(title="RAG Assistant API")
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    chat_logger = logging.getLogger("be_python.chat")
+    chat_logger.setLevel(logging.INFO)
+    if not chat_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        chat_logger.addHandler(handler)
+    chat_logger.propagate = False
+    application.state.http_metrics = metrics
+    application.state.chat_runtime = None
+    try:
+        yield
+    finally:
+        runtime = application.state.chat_runtime
+        if runtime is not None:
+            await runtime.close()
+        application.state.chat_runtime = None
+
+
+app = FastAPI(title="RAG Assistant API", lifespan=lifespan)
 app.add_middleware(MetricsMiddleware, metrics=metrics)
+app.include_router(chat_router)
 
 
 @app.get("/metrics", include_in_schema=False)

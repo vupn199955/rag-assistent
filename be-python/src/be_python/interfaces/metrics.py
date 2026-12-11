@@ -26,6 +26,13 @@ class HttpMetrics:
             "http_request_duration_seconds", "HTTP response duration", labels,
             buckets=(.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10), registry=self.registry,
         )
+        self.retrieval_duration = Histogram("rag_retrieval_duration_seconds", "Query embedding and retrieval duration", buckets=(.05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60), registry=self.registry)
+        self.retrieved_chunks = Histogram("rag_retrieved_chunks", "Passages returned per retrieval", buckets=(0, 1, 2, 3, 4, 5), registry=self.registry)
+        self.retrievals = Counter("rag_retrievals_total", "Retrieval attempts by bounded outcome", ["outcome"], registry=self.registry)
+        self.model_requests = Counter("minimax_requests_total", "Model requests by stage and outcome", ["stage", "outcome"], registry=self.registry)
+        self.model_duration = Histogram("minimax_request_duration_seconds", "Model request duration", ["stage"], buckets=(.1, .5, 1, 2.5, 5, 10, 15, 30, 60, 120, 180), registry=self.registry)
+        self.model_tokens = Counter("minimax_tokens_total", "Provider-reported model token usage", ["stage", "type"], registry=self.registry)
+        self.missing_usage = Counter("minimax_usage_missing_total", "Model requests without complete provider usage", ["stage"], registry=self.registry)
 
 
 class WorkerMetrics:
