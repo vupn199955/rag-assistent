@@ -1,5 +1,8 @@
 # Python backend
 
+For the complete Docker development stack and hot reload, see the
+[root README](../README.md).
+
 Use Python 3.15.3 and [uv](https://docs.astral.sh/uv/). From this directory, install the locked dependencies and start FastAPI.
 
 ```sh
