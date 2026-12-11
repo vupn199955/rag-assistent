@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import AsyncMock
 
-from be_python.worker import consume_message, parse_event
+from be_python.interfaces.messaging.consumer import consume_message, parse_event
 
 
 DATA = {
@@ -33,7 +33,7 @@ class ParsingTests(unittest.TestCase):
 class ConsumerTests(unittest.IsolatedAsyncioTestCase):
     async def test_logs_then_acknowledges(self):
         message = AsyncMock(body=event())
-        with self.assertLogs("be_python.worker", level="INFO") as logs:
+        with self.assertLogs("be_python.interfaces.messaging.consumer", level="INFO") as logs:
             await consume_message(message)
         self.assertIn(DATA["id"], logs.output[0])
         self.assertIn(DATA["message"], logs.output[0])
@@ -42,7 +42,7 @@ class ConsumerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_without_requeue(self):
         message = AsyncMock(body=b"malformed")
-        with self.assertLogs("be_python.worker", level="WARNING"):
+        with self.assertLogs("be_python.interfaces.messaging.consumer", level="WARNING"):
             await consume_message(message)
         message.reject.assert_awaited_once_with(requeue=False)
         message.ack.assert_not_awaited()
