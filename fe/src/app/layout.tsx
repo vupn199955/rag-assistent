@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Chat with your documents | RAG Assistant",
-  description: "Ask questions about your PDF knowledge base with streamed answers and source citations.",
+  description: "Ask questions about your PDF knowledge base with clear, formatted answers streamed as you chat.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

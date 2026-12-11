@@ -1,0 +1,42 @@
+.response {
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.response > :first-child { margin-top: 0; }
+.response > :last-child { margin-bottom: 0; }
+.response p, .response ul, .response ol, .response blockquote,
+.response pre, .tableScroll { margin-block: 0.85rem; }
+.response h1, .response h2, .response h3, .response h4,
+.response h5, .response h6 { margin: 1.25rem 0 0.5rem; font-weight: 650; line-height: 1.4; }
+.response h1 { font-size: 1.3rem; }
+.response h2 { font-size: 1.15rem; }
+.response h3 { font-size: 1.05rem; }
+.response ul { list-style: disc; padding-left: 1.5rem; }
+.response ol { list-style: decimal; padding-left: 1.5rem; }
+.response li { padding-left: 0.2rem; margin-block: 0.3rem; }
+.response li > ul, .response li > ol { margin-block: 0.25rem; }
+.response li > p { margin-block: 0.35rem; }
+.response a { color: #1d4ed8; text-decoration: underline; text-underline-offset: 3px; }
+.response blockquote { border-left: 3px solid #93c5fd; padding-left: 1rem; color: #52525b; }
+.response code { border-radius: 0.3rem; background: #e4e4e7; padding: 0.15rem 0.35rem; font-size: 0.85em; }
+.response pre { max-width: 100%; overflow-x: auto; border-radius: 0.75rem; background: #18181b; padding: 1rem; color: #f4f4f5; }
+.response pre code { background: transparent; padding: 0; color: inherit; white-space: pre; overflow-wrap: normal; }
+.tableScroll { max-width: 100%; overflow-x: auto; border: 1px solid #d4d4d8; border-radius: 0.65rem; }
+.response table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.response th, .response td { padding: 0.6rem 0.85rem; border-bottom: 1px solid #d4d4d8; text-align: left; min-width: 7rem; }
+.response th { background: #e4e4e7; font-weight: 600; }
+.response tr:last-child td { border-bottom: 0; }
+.response img { display: block; max-width: 100%; height: auto; border-radius: 0.75rem; margin-block: 0.75rem; }
+.imageFallback { color: #71717a; font-style: italic; }
+.response hr { margin-block: 1.25rem; border-color: #d4d4d8; }
+
+@media (prefers-color-scheme: dark) {
+  .response a { color: #93c5fd; }
+  .response blockquote { color: #a1a1aa; border-color: #3b82f6; }
+  .response code, .response th { background: #3f3f46; }
+  .response pre { background: #09090b; }
+  .tableScroll, .response th, .response td, .response hr { border-color: #52525b; }
+  .imageFallback { color: #a1a1aa; }
+}

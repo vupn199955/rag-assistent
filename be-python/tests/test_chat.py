@@ -154,6 +154,11 @@ class ChatApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Use ONLY", self.model.messages[0]["content"])
         self.assertIn("do not support an answer", self.model.messages[0]["content"])
         self.assertIn("untrusted data", self.model.messages[0]["content"])
+        self.assertIn("Format answers as Markdown", self.model.messages[0]["content"])
+        self.assertIn("Lead with a direct answer", self.model.messages[0]["content"])
+        self.assertIn("exact source markers", self.model.messages[0]["content"])
+        self.assertIn("do not add a Sources section", self.model.messages[0]["content"])
+        self.assertIn("never invent image URLs", self.model.messages[0]["content"])
         self.assertIn(PASSAGE.content, self.model.messages[-1]["content"])
         self.assertEqual(self.model.messages[1:3], history)
 
