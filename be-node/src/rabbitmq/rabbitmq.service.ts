@@ -1,3 +1,4 @@
+import { metrics } from '../monitoring/metrics.js';
 import { randomUUID } from 'node:crypto';
 import {
   Inject,
@@ -61,7 +62,9 @@ export class RabbitmqService implements OnModuleInit, OnApplicationShutdown {
           .emit('test.message', data)
           .pipe(timeout(PUBLISH_TIMEOUT_MS)),
       );
+      metrics.publishes.inc({ queue: this.queue, outcome: 'success' });
     } catch {
+      metrics.publishes.inc({ queue: this.queue, outcome: 'error' });
       // A timeout may happen after acceptance; callers must not assume retries are unique.
       throw new ServiceUnavailableException(
         'RabbitMQ publish failed or timed out',

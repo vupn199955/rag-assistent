@@ -41,6 +41,23 @@ describe('AppController (e2e)', () => {
       .expect('Hello World!');
   });
 
+  it('/metrics exposes Prometheus text and captures failed HTTP responses', async () => {
+    await request(app.getHttpServer()).get('/missing-document-id').expect(404);
+    await request(app.getHttpServer())
+      .post('/rabbitmq/test')
+      .send({ message: ' ' })
+      .expect(400);
+    const response = await request(app.getHttpServer())
+      .get('/metrics')
+      .expect(200);
+    expect(response.headers['content-type']).toContain('text/plain');
+    expect(response.text).toContain('http_requests_total');
+    expect(response.text).toContain('status="400"');
+    expect(response.text).toContain('route="unmatched",status="404"');
+    expect(response.text).not.toContain('missing-document-id');
+    expect(response.text).not.toContain('route="/metrics"');
+  });
+
   it('/rabbitmq/test (POST)', async () => {
     const response = await request(app.getHttpServer())
       .post('/rabbitmq/test')
