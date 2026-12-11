@@ -7,7 +7,7 @@ import os
 import signal
 
 from datetime import datetime
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from uuid import UUID
 
 import aio_pika
@@ -91,7 +91,12 @@ async def consume_upload(message: AbstractIncomingMessage, ingest: DocumentInges
     except Exception as error:
         worker_metrics.results.labels("error").inc()
         deliveries = message.headers.get("x-delivery-count", 0)
-        reason = f"Ollama HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
+        if isinstance(error, HTTPError):
+            reason = f"Ollama HTTP {error.code}"
+        elif isinstance(error, URLError):
+            reason = f"URLError: {error.reason}"
+        else:
+            reason = type(error).__name__
         logger.warning(
             "Upload processing failed documentId=%s delivery=%d error=%s",
             document.id,
