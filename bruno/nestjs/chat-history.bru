@@ -1,0 +1,28 @@
+meta {
+  name: NestJS - Chat history
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/chat/sessions/{{chatSessionId}}/messages?limit=50
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+}
+
+tests {
+  test("History page returned", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().items).to.be.an("array");
+  });
+}
+
+docs {
+  The newest page is returned in chronological order. Pass nextCursor as cursor
+  to retrieve older messages and prepend that page to the conversation.
+  Assistant status distinguishes streaming, completed, failed and interrupted.
+}

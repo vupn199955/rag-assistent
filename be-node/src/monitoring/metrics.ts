@@ -1,6 +1,7 @@
 import {
   collectDefaultMetrics,
   Counter,
+  Gauge,
   Histogram,
   Registry,
 } from '@prometheus-io/client';
@@ -28,6 +29,44 @@ export function createMetrics() {
     labelNames: ['queue', 'outcome'] as const,
     registers: [registry],
   });
+  const chatSessions = new Counter({
+    name: 'chat_sessions_created_total',
+    help: 'Persisted chat sessions',
+    registers: [registry],
+  });
+  const chatGenerations = new Counter({
+    name: 'chat_generations_total',
+    help: 'Chat generation outcomes independent of HTTP status',
+    labelNames: ['outcome'] as const,
+    registers: [registry],
+  });
+  const chatDuration = new Histogram({
+    name: 'chat_generation_duration_seconds',
+    help: 'End-to-end generation duration including retrieval and persistence',
+    buckets: [0.1, 0.5, 1, 2.5, 5, 10, 15, 30, 60, 120, 180, 240],
+    registers: [registry],
+  });
+  const chatFirstToken = new Histogram({
+    name: 'chat_time_to_first_token_seconds',
+    help: 'Time to first answer token, excluding metadata and heartbeats',
+    buckets: [0.1, 0.5, 1, 2.5, 5, 10, 15, 30, 60, 120, 180],
+    registers: [registry],
+  });
+  const chatActive = new Gauge({
+    name: 'chat_streams_active',
+    help: 'Active chat generations in this process',
+    registers: [registry],
+  });
+  const chatPersistenceFailures = new Counter({
+    name: 'chat_persistence_failures_total',
+    help: 'Chat persistence operation failures',
+    registers: [registry],
+  });
+  const chatRecovered = new Counter({
+    name: 'chat_recovered_interruptions_total',
+    help: 'Expired chat generation leases recovered',
+    registers: [registry],
+  });
   function middleware(req: Request, res: Response, next: NextFunction) {
     if (req.path === '/metrics') return next();
     const start = process.hrtime.bigint();
@@ -51,7 +90,20 @@ export function createMetrics() {
     });
     next();
   }
-  return { registry, requests, duration, publishes, middleware };
+  return {
+    registry,
+    requests,
+    duration,
+    publishes,
+    middleware,
+    chatSessions,
+    chatGenerations,
+    chatDuration,
+    chatFirstToken,
+    chatActive,
+    chatPersistenceFailures,
+    chatRecovered,
+  };
 }
 
 export const metrics = createMetrics();

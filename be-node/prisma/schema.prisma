@@ -15,3 +15,51 @@ model Document {
   mimetype     String
   createdAt    DateTime @default(now())
 }
+
+enum ChatRole {
+  user
+  assistant
+}
+
+enum ChatMessageStatus {
+  streaming
+  completed
+  failed
+  interrupted
+}
+
+model ChatSession {
+  id                 String        @id @default(uuid()) @db.Uuid
+  title              String        @default("New chat")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @default(now()) @updatedAt
+  nextPosition       Int           @default(0)
+  activeGenerationId String?       @db.Uuid
+  leaseExpiresAt     DateTime?
+  messages           ChatMessage[]
+
+  @@index([updatedAt, id])
+  @@index([leaseExpiresAt])
+}
+
+model ChatMessage {
+  id           String            @id @default(uuid()) @db.Uuid
+  sessionId    String            @db.Uuid
+  session      ChatSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  requestId    String            @db.Uuid
+  position     Int
+  role         ChatRole
+  content      String            @default("")
+  status       ChatMessageStatus @default(completed)
+  sources      Json              @default("[]")
+  model        String?
+  finishReason String?
+  usage        Json?
+  errorCode    String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @default(now()) @updatedAt
+
+  @@unique([sessionId, position])
+  @@unique([sessionId, requestId, role])
+  @@index([sessionId, role, status, position])
+}

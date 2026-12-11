@@ -6,6 +6,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { UploadModule } from './upload/upload.module.js';
 import { UploadEventsModule } from './upload/upload-events.module.js';
+import { ChatModule } from './chat/chat.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { UploadEventsModule } from './upload/upload-events.module.js';
     RabbitmqModule,
     UploadEventsModule,
     UploadModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [AppService],

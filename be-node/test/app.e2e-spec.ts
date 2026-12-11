@@ -8,6 +8,7 @@ import { of } from 'rxjs';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from '../src/database/prisma.module.js';
 import { UploadEventTransport } from '../src/upload/upload-event.transport.js';
+import { ChatRepository } from '../src/chat/chat.repository.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -26,6 +27,8 @@ describe('AppController (e2e)', () => {
       .useValue({ publish: vi.fn() })
       .overrideProvider(PrismaService)
       .useValue({})
+      .overrideProvider(ChatRepository)
+      .useValue({ recover: vi.fn().mockResolvedValue(0) })
       .overrideProvider(PostgresOutboxStore)
       .useValue({})
       .compile();
