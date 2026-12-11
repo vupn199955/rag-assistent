@@ -8,6 +8,9 @@ worker, PostgreSQL with pgvector, RabbitMQ, and Redis.
    the same credentials. URL-encode reserved characters in URL credentials.
    Existing database and RabbitMQ volumes retain their original credentials.
    Set `LLAMA_CLOUD_API_KEY` to enable hosted PDF parsing in the worker.
+   Set `LLM_MODEL` (for example `openai/gpt-4o-mini` or
+   `anthropic/claude-sonnet-4-5`) and `LLM_API_KEY` to enable chat through LiteLLM.
+   See the [Python chat configuration](be-python/README.md#stateless-streaming-pdf-chat).
 2. Start Ollama on the host and run `ollama pull nomic-embed-text:v1.5`.
    The worker connects to `host.docker.internal:11434` by default. Set
    `COMPOSE_OLLAMA_BASE_URL` if necessary, and ensure Ollama listens on an
@@ -42,6 +45,61 @@ at the cost of additional CPU and disk activity.
 
 See [the Node README](be-node/README.md) and [the Python README](be-python/README.md)
 for host-based development, migration workflows, and the upload pipeline.
+
+## Chat
+
+The homepage includes saved sessions, a streaming conversation, a **New session**
+button, and PDF upload. Upload a PDF, allow the worker to finish indexing it, and
+ask a question. Answers search all indexed PDFs and cite filename/page sources.
+The assistant is instructed to explain when the passages do not support an answer.
+An uploaded PDF is not searchable until its ingestion succeeds.
+
+Node owns session/message history in `rag_assistant`; Python reads the existing
+`rag_embeddings` index and keeps no chat state. Node supplies completed turns on
+every request. Conversations are shared in this local unauthenticated app.
+Sessions can be reopened after refresh. Stop or a disconnected stream preserves
+available partial text with an interrupted status; failed/interrupted turns are
+excluded from later model context. Checkpoints occur at most once per second, so
+a process crash can lose the last uncheckpointed text. Expired generation leases
+are recovered automatically.
+
+For host development, Node uses `PYTHON_API_BASE_URL=http://127.0.0.1:8000`.
+Python needs `LLM_MODEL`, `LLM_API_KEY`, `VECTOR_DATABASE_URL`, and `OLLAMA_BASE_URL`.
+Compose supplies container-facing URLs
+automatically; LLM credentials are passed only to Python. The HTTP health and
+metrics routes remain available when chat configuration is missing, while chat
+returns a safe configuration error.
+After adding credentials or changing dependencies/migrations, rebuild with
+`docker compose up --build`. Existing database volumes and upload data are retained.
+
+Each message uses a POST SSE stream through Node to Python. The stream emits
+`meta`, `sources`, `delta`, then `done` or `error`; Node emits `done` only after
+history is saved. Request IDs prevent accidental duplicate submissions. There
+is one active generation per session, a 180-second request deadline, and no
+automatic generation retry. The default budget is 8,192 completion tokens.
+Reasoning effort is omitted unless configured. These limits can be adjusted with
+the chat variables in
+`.env.example`; reasoning text is not displayed or saved.
+
+Bruno's `nestjs` and `fastapi` folders contain session, history, and streaming
+message requests. Create a Node session first, then use the saved `chatSessionId`
+variable for subsequent requests. For a terminal smoke test, use `curl -N` with
+the Node message endpoint and a fresh UUID `clientMessageId` for each question.
+
+Run a repeatable integration smoke test without external LLM calls:
+
+```sh
+(cd be-node && npm run build)
+uv run --project be-python python scripts/smoke-chat.py
+```
+
+This requires the local PostgreSQL/RabbitMQ services and credentials with permission
+to create databases. It creates uniquely named test databases, starts temporary
+Node/Python servers and a local LLM/Ollama stub, and removes the test databases
+and processes afterward. It checks real HTTP streaming, retrieval, saved history,
+deduplication, cancellation while the provider is silent, partial failures, and
+metrics. It leaves application data intact and does not validate provider account
+access or model answer quality.
 
 ## Monitoring
 
