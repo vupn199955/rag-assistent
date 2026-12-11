@@ -1,0 +1,92 @@
+rule_files:
+  - chat.yml
+evaluation_interval: 1m
+tests:
+  - name: unavailable backend waits two minutes
+    interval: 1m
+    input_series:
+      - series: 'up{job="be-python",instance="be-python:8000"}'
+        values: '0+0x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ChatBackendUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ChatBackendUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: be-python
+              instance: be-python:8000
+              severity: critical
+            exp_annotations:
+              summary: Chat backend is unavailable
+              description: be-python has not been scraped successfully for two minutes. Check the service and Prometheus targets.
+  - name: sustained failures with enough traffic
+    interval: 1m
+    input_series:
+      - series: 'chat_generations_total{job="be-node",outcome="completed"}'
+        values: '0+9x20'
+      - series: 'chat_generations_total{job="be-node",outcome="failed"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ChatGenerationFailureRateHigh
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ChatGenerationFailureRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Chat generation failures exceed five percent
+              description: At least 20 non-cancelled generations occurred in ten minutes and their failure rate stayed above five percent for five minutes. Check correlated Node and Python logs.
+  - name: low traffic and cancellations do not trigger failure rate
+    interval: 1m
+    input_series:
+      - series: 'chat_generations_total{job="be-node",outcome="completed"}'
+        values: '0+1x20'
+      - series: 'chat_generations_total{job="be-node",outcome="failed"}'
+        values: '0+0x20'
+      - series: 'chat_generations_total{job="be-node",outcome="interrupted"}'
+        values: '0+50x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ChatGenerationFailureRateHigh
+        exp_alerts: []
+  - name: slow first token with enough samples
+    interval: 1m
+    input_series:
+      - series: 'chat_time_to_first_token_seconds_bucket{job="be-node",le="15"}'
+        values: '0+0x25'
+      - series: 'chat_time_to_first_token_seconds_bucket{job="be-node",le="30"}'
+        values: '0+10x25'
+      - series: 'chat_time_to_first_token_seconds_bucket{job="be-node",le="+Inf"}'
+        values: '0+10x25'
+      - series: 'chat_time_to_first_token_seconds_count{job="be-node"}'
+        values: '0+10x25'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ChatFirstTokenSlow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ChatFirstTokenSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Chat first answer token is slow
+              description: First-answer-token p95 stayed above 15 seconds for ten minutes with at least 20 samples. Check retrieval and LLM latency.
+  - name: persistence failure is visible without a successful HTTP error status
+    interval: 1m
+    input_series:
+      - series: 'chat_persistence_failures_total{job="be-node"}'
+        values: '0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ChatHistoryPersistenceFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Chat history could not be saved
+              description: A chat persistence operation failed in the last five minutes. Check PostgreSQL and correlated Node logs before trusting conversation history.

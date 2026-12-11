@@ -114,8 +114,8 @@ credentials; changing these variables later does not reset an existing account.
   and http://localhost:8000/metrics.
 
 Prometheus scrapes every 15 seconds and retains 7 days of metrics in a Docker
-volume. Grafana's data source and three dashboards (Overview, Ingestion and
-queues, Data services) are provisioned from `monitoring/`. Dashboard edits belong
+volume. Grafana's data source and four dashboards (Overview, Ingestion and
+queues, Data services, Chat Assistant) are provisioned from `monitoring/`. Dashboard edits belong
 in the checked-in JSON files; file provisioning replaces UI edits. Historical
 metrics and Grafana settings survive container restarts and `docker compose down`
 without `-v`. Restart Prometheus after editing `monitoring/prometheus.yml`.
@@ -144,6 +144,9 @@ rabbitmq_queue_messages_ready{job="rabbitmq-queues"}
 rabbitmq_queue_messages{job="rabbitmq-queues",queue="document_uploads.dead"}
 sum by (outcome) (rate(worker_ingestion_attempts_total[5m]))
 sum by (action, outcome) (rate(worker_delivery_settlements_total[5m]))
+sum by (outcome) (rate(chat_generations_total{job="be-node"}[5m]))
+histogram_quantile(0.95, sum by (le) (rate(chat_time_to_first_token_seconds_bucket{job="be-node"}[10m])))
+ALERTS{alertname=~"Chat.*",alertstate="firing"}
 ```
 
 For missing data, check Prometheus `/targets` and `docker compose logs` for the
@@ -161,8 +164,26 @@ Validation commands:
 ```sh
 docker compose config --quiet
 docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+docker compose run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/rules/chat.test.yml
 ```
 
+The **Chat Assistant** dashboard covers active streams, outcomes, first-answer
+token and end-to-end latency, retrieval, provider requests/reported usage,
+persistence failures, and recovered interruptions. Stream failures are counted
+even when HTTP headers already reported 200. User cancellations are excluded
+from failure-rate alerts; token usage is provider-reported and can be unknown,
+especially for interrupted calls.
+
+Prometheus loads `monitoring/rules/chat.yml`: backend unavailable for two minutes;
+generation failures above 5% for five minutes with at least 20 attempts in ten
+minutes; first-answer-token p95 above 15 seconds for ten minutes with at least
+20 samples; and any history persistence failure in five minutes. Alerts appear
+at Prometheus `/alerts` and on the chat dashboard. No external notification
+receiver is configured. Restart/recreate Prometheus after rule/config changes.
+The backend logs emit structured chat records with correlation IDs and outcomes,
+excluding prompts, passages, and credentials; inspect them using
+`docker compose logs -f be-node be-python`.
+
 Monitoring UIs bind only to localhost. Ingress traffic, browser Web Vitals, host
-and container-wide resource monitoring, external Ollama/LlamaParse metrics, logs,
-traces, and alert notifications are deferred.
+and container-wide resource monitoring, external Ollama/LlamaParse metrics,
+centralized log storage, distributed traces, and alert notifications are deferred.
