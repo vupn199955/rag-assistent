@@ -41,11 +41,16 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+      be-python:
+        condition: service_started
     environment:
       DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
       RABBITMQ_URL: ${COMPOSE_RABBITMQ_URL:-}
       RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-test_queue}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       UPLOAD_STORAGE_PATH: /storage
+      PYTHON_API_BASE_URL: http://be-python:8000
+      CHAT_REQUEST_TIMEOUT_SECONDS: ${CHAT_REQUEST_TIMEOUT_SECONDS:-180}
       TSC_WATCHFILE: UsePolling
       TSC_WATCHDIRECTORY: RecursiveDirectoryUsingPolling
     command: ["sh", "-ec", "test -n \"$$RABBITMQ_URL\" || { echo 'Set COMPOSE_RABBITMQ_URL in .env' >&2; exit 1; }; npm run start:dev"]
@@ -59,9 +64,22 @@ services:
 
   be-python:
     build: ./be-python
+    depends_on:
+      python-migrate:
+        condition: service_completed_successfully
     command: ["uvicorn", "be_python.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src"]
     environment:
       WATCHFILES_FORCE_POLLING: "true"
+      VECTOR_DATABASE_URL: ${COMPOSE_VECTOR_DATABASE_URL:-}
+      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-8192}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+      CHAT_REQUEST_TIMEOUT_SECONDS: ${CHAT_REQUEST_TIMEOUT_SECONDS:-180}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -91,6 +109,8 @@ services:
 
   fe:
     build: ./fe
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:3001}
     command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
     ports:
       - "127.0.0.1:3000:3000"
