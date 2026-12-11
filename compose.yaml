@@ -1,4 +1,103 @@
 services:
+  database-init:
+    image: pgvector/pgvector:pg19
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: rag
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    command:
+      - sh
+      - -ec
+      - |
+        psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+        SELECT 'CREATE DATABASE rag_embeddings' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'rag_embeddings')\gexec
+        SQL
+
+  node-migrate:
+    build: ./be-node
+    depends_on:
+      database-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
+    command: ["sh", "-ec", "test -n \"$$DATABASE_URL\" || { echo 'Set COMPOSE_DATABASE_URL in .env' >&2; exit 1; }; npm run db:migrate:deploy"]
+
+  python-migrate:
+    build: ./be-python
+    depends_on:
+      database-init:
+        condition: service_completed_successfully
+    environment:
+      VECTOR_DATABASE_URL: ${COMPOSE_VECTOR_DATABASE_URL:-}
+    command: ["sh", "-ec", "test -n \"$$VECTOR_DATABASE_URL\" || { echo 'Set COMPOSE_VECTOR_DATABASE_URL in .env' >&2; exit 1; }; alembic upgrade head"]
+
+  be-node:
+    build: ./be-node
+    depends_on:
+      node-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
+      RABBITMQ_URL: ${COMPOSE_RABBITMQ_URL:-}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-test_queue}
+      UPLOAD_STORAGE_PATH: /storage
+      TSC_WATCHFILE: UsePolling
+      TSC_WATCHDIRECTORY: RecursiveDirectoryUsingPolling
+    command: ["sh", "-ec", "test -n \"$$RABBITMQ_URL\" || { echo 'Set COMPOSE_RABBITMQ_URL in .env' >&2; exit 1; }; npm run start:dev"]
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./be-node/src:/app/src
+      - node_generated:/app/src/generated
+      - ./be-node/prisma:/app/prisma
+      - ./.storage:/storage
+
+  be-python:
+    build: ./be-python
+    command: ["uvicorn", "be_python.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src"]
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./be-python/src:/app/src
+
+  python-worker:
+    build: ./be-python
+    depends_on:
+      python-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      VECTOR_DATABASE_URL: ${COMPOSE_VECTOR_DATABASE_URL:-}
+      RABBITMQ_URL: ${COMPOSE_RABBITMQ_URL:-}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-test_queue}
+      UPLOAD_STORAGE_PATH: /storage
+      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      LLAMA_CLOUD_API_KEY: ${LLAMA_CLOUD_API_KEY:-}
+      WATCHFILES_FORCE_POLLING: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["sh", "-ec", "test -n \"$$RABBITMQ_URL\" || { echo 'Set COMPOSE_RABBITMQ_URL in .env' >&2; exit 1; }; exec watchfiles --filter python 'python -m be_python.worker' /app/src"]
+    volumes:
+      - ./be-python/src:/app/src
+      - ./.storage:/storage
+
+  fe:
+    build: ./fe
+    command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./fe/src:/app/src
+      - ./fe/public:/app/public
+
   postgres:
     image: pgvector/pgvector:pg19
     environment:
@@ -25,6 +124,7 @@ services:
       - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+      - ./monitoring/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -45,7 +145,59 @@ services:
       timeout: 3s
       retries: 10
 
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_METRICS_ENABLED: "true"
+    ports:
+      - "127.0.0.1:3002:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    restart: unless-stopped
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--datasource.uri=postgres:5432/rag_assistant?sslmode=disable", "--collector.database"]
+    environment:
+      DATA_SOURCE_USER: rag
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
   rabbitmq_data:
+  node_generated:
+  prometheus_data:
+  grafana_data:

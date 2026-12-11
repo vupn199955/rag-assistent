@@ -25,6 +25,9 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+For the complete Docker development stack and hot reload, see the
+[root README](../README.md).
+
 ## Application database migrations
 
 PostgreSQL also hosts a separate Python embedding database. Copy the database
