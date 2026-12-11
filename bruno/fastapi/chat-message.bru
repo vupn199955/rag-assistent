@@ -1,0 +1,36 @@
+meta {
+  name: FastAPI - Stream stateless chat
+  type: http
+  seq: 3
+}
+
+post {
+  url: http://127.0.0.1:8000/chat/sessions/{{pythonChatSessionId}}/messages
+  body: json
+  auth: inherit
+}
+
+headers {
+  Accept: text/event-stream
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "requestId": "{{$randomUUID}}",
+    "userMessageId": "{{$randomUUID}}",
+    "assistantMessageId": "{{$randomUUID}}",
+    "content": "Summarize the indexed PDFs with citations.",
+    "history": []
+  }
+}
+
+script:pre-request {
+  req.setTimeout(200000);
+}
+
+docs {
+  Run Initialize stateless chat first. Python accepts history supplied by Node;
+  this direct request uses an empty history and saves nothing.
+  Inspect terminal done/error events rather than relying on HTTP status alone.
+}

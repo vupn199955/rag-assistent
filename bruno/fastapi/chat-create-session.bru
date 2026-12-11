@@ -1,0 +1,33 @@
+meta {
+  name: FastAPI - Initialize stateless chat
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://127.0.0.1:8000/chat/sessions
+  body: json
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "sessionId": "{{$randomUUID}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("pythonChatSessionId", res.getBody().id);
+  }
+}
+
+docs {
+  Validates configuration and echoes the UUID. Python creates no record or
+  persistent cache. This request does not create a Node session.
+}

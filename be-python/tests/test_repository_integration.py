@@ -149,3 +149,28 @@ class RepositoryIntegrationTests(unittest.TestCase):
             """), {"id": self.document.id, "vector": json.dumps(self.chunks[3].vector)}).one()
         self.assertEqual(nearest.chunk_index, 3)
         self.assertAlmostEqual(nearest.distance, 0.0)
+
+    def test_async_chat_retrieval_reads_existing_index_with_query_prefix(self):
+        import httpx
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from be_python.infrastructure.chat import AsyncPdfRetriever
+        from be_python.interfaces.metrics import HttpMetrics
+
+        self.repository.save_if_absent(self.document, self.chunks)
+        response = httpx.Response(200, json={"embeddings": [vector(3)]}, request=httpx.Request("POST", "http://ollama/api/embed"))
+        client = Mock(post=AsyncMock(return_value=response))
+
+        async def retrieve():
+            engine = create_async_engine(self.engine.url)
+            try:
+                retriever = AsyncPdfRetriever(engine, client, "http://ollama", HttpMetrics())
+                self.assertTrue(await retriever.has_documents())
+                passages = await retriever.search("synthetic question")
+                self.assertEqual(passages[0].chunk_index, 3)
+                self.assertEqual(passages[0].document_id, str(self.document.id))
+                self.assertLessEqual(len(passages), 5)
+                self.assertEqual(client.post.await_args.kwargs["json"]["input"], ["search_query: synthetic question"])
+            finally:
+                await engine.dispose()
+
+        asyncio.run(retrieve())
