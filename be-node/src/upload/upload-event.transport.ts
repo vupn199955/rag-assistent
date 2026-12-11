@@ -1,3 +1,4 @@
+import { metrics } from '../monitoring/metrics.js';
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -95,6 +96,10 @@ export class UploadEventTransport
       if (attempt.returned) {
         throw new Error(`RabbitMQ did not route the event to ${UPLOAD_QUEUE}`);
       }
+      metrics.publishes.inc({ queue: UPLOAD_QUEUE, outcome: 'success' });
+    } catch (error) {
+      metrics.publishes.inc({ queue: UPLOAD_QUEUE, outcome: 'error' });
+      throw error;
     } finally {
       this.pending.delete(correlationId);
     }
