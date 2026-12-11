@@ -1,22 +1,15 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from docling.datamodel.base_models import ConversionStatus, FailureCategory
-
-from be_python.ingestion import (
-    CHUNK_OVERLAP,
-    CHUNK_SIZE,
-    DIMENSIONS,
-    EMBEDDING_MODEL,
-    InvalidDocument,
-    OllamaEmbedder,
-    PdfExtractor,
-    chunk_text,
-    parse_upload_event,
-)
-from be_python.worker import consume_upload
+from be_python.composition import create_ingester
+from be_python.domain.documents import InvalidDocument
+from be_python.infrastructure.embeddings import DIMENSIONS, EMBEDDING_MODEL, OllamaEmbedder
+from be_python.infrastructure.pdf import CHUNK_OVERLAP, CHUNK_SIZE, PdfExtractor, chunk_text
+from be_python.interfaces.messaging.events import parse_upload_event
+from be_python.interfaces.messaging.consumer import consume_upload
 
 DOCUMENT_ID = "86e262cc-39bc-4caf-a42a-2e6ce313b3c9"
 
@@ -54,7 +47,7 @@ class IngestionTests(unittest.TestCase):
         self.assertTrue(all(len(chunk) <= CHUNK_SIZE for chunk in chunks))
         self.assertEqual(list(chunk_text(" \n\t")), [])
 
-    @patch("be_python.ingestion.urlopen")
+    @patch("be_python.infrastructure.embeddings.urlopen")
     def test_ollama_batches_and_checks_dimensions(self, open_url):
         response = open_url.return_value.__enter__.return_value
         vector = [0.1] * DIMENSIONS
@@ -74,38 +67,39 @@ class IngestionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             embed(["first"])
 
+    @patch("be_python.infrastructure.pdf.LlamaCloud")
+    def test_extractor_preserves_page_numbers_and_rejects_partial_results(self, client_class):
+        client = client_class.return_value
+        client.files.create.return_value.id = "file-id"
+        client.parsing.parse.return_value.markdown.pages = [
+            Mock(page_number=2, success=True, markdown="Second page"),
+            Mock(page_number=1, success=True, markdown="First page"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "document.pdf"
+            path.write_bytes(b"%PDF-test")
+            extract = PdfExtractor("key")
+            self.assertEqual(extract(path), [(1, "First page"), (2, "Second page")])
+            client.files.create.assert_called_once_with(file=path, purpose="parse")
+            self.assertEqual(client.parsing.parse.call_args.kwargs["expand"], ["markdown"])
+            client.parsing.parse.return_value.markdown.pages[0].success = False
+            with self.assertRaises(RuntimeError):
+                extract(path)
+            client.parsing.parse.return_value.markdown.pages = [
+                Mock(page_number=1, success=True, markdown="  ")
+            ]
+            self.assertEqual(extract(path), [])
+            path.write_bytes(b"not a PDF")
+            with self.assertRaises(InvalidDocument):
+                extract(path)
+
+    @patch.dict("os.environ", {"VECTOR_DATABASE_URL": "postgresql://localhost/test"}, clear=True)
+    def test_worker_requires_llama_cloud_api_key(self):
+        with self.assertRaisesRegex(RuntimeError, "LLAMA_CLOUD_API_KEY"):
+            create_ingester()
+
 
 class UploadConsumerTests(unittest.IsolatedAsyncioTestCase):
-    @patch("be_python.worker.asyncio.sleep", new_callable=AsyncMock)
-    async def test_docling_retries_timeouts_and_rejects_invalid_input(self, sleep):
-        cases = (
-            (ConversionStatus.PARTIAL_SUCCESS, FailureCategory.TIMEOUT, True, True),
-            (ConversionStatus.FAILURE, FailureCategory.BACKEND_FAILURE, True, True),
-            (ConversionStatus.FAILURE, FailureCategory.BACKEND_FAILURE, False, False),
-        )
-        for status, category, valid, requeue in cases:
-            with self.subTest(status=status, category=category, valid=valid):
-                sleep.reset_mock()
-                extractor = PdfExtractor()
-                result = Mock(status=status, errors=[Mock(category=category)])
-                result.input.valid = valid
-                extractor.converter = Mock()
-                extractor.converter.convert.return_value = result
-                message = AsyncMock(body=upload_event(), headers={})
-
-                def ingest(document):
-                    return extractor(Path(document.filename))
-
-                with self.assertLogs("be_python.worker", level="WARNING"):
-                    await consume_upload(message, ingest)
-                message.reject.assert_awaited_once_with(requeue=requeue)
-                message.ack.assert_not_awaited()
-                result.document.export_to_markdown.assert_not_called()
-                if requeue:
-                    sleep.assert_awaited_once_with(5)
-                else:
-                    sleep.assert_not_awaited()
-
     async def test_acknowledges_after_ingestion_or_duplicate_check(self):
         for result in (2, 0):
             with self.subTest(result=result):
@@ -125,18 +119,18 @@ class UploadConsumerTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(body=body):
                 ingest = Mock(side_effect=InvalidDocument("PDF has no indexable text"))
                 message = AsyncMock(body=body)
-                with self.assertLogs("be_python.worker", level="WARNING"):
+                with self.assertLogs("be_python.interfaces.messaging.consumer", level="WARNING"):
                     await consume_upload(message, ingest)
                 if body == b"bad JSON":
                     ingest.assert_not_called()
                 message.reject.assert_awaited_once_with(requeue=False)
                 message.ack.assert_not_awaited()
 
-    @patch("be_python.worker.asyncio.sleep", new_callable=AsyncMock)
+    @patch("be_python.interfaces.messaging.consumer.asyncio.sleep", new_callable=AsyncMock)
     async def test_requeues_transient_errors_after_backoff(self, sleep):
         message = AsyncMock(body=upload_event(), headers={"x-delivery-count": 2})
         ingest = Mock(side_effect=ConnectionError("Service unavailable"))
-        with self.assertLogs("be_python.worker", level="WARNING"):
+        with self.assertLogs("be_python.interfaces.messaging.consumer", level="WARNING"):
             await consume_upload(message, ingest)
         sleep.assert_awaited_once_with(20)
         message.reject.assert_awaited_once_with(requeue=True)

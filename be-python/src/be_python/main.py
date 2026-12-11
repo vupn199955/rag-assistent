@@ -1,8 +1,5 @@
-from fastapi import FastAPI
+"""Stable ASGI entry point."""
 
-app = FastAPI(title="RAG Assistant API")
+from be_python.interfaces.http.app import app
 
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+__all__ = ["app"]

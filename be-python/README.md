@@ -9,7 +9,7 @@ uv run fastapi dev
 
 The health endpoint is `http://127.0.0.1:8000/health`, and the API docs are at `http://127.0.0.1:8000/docs`.
 
-If uv cannot download the pinned interpreter, install [Python 3.15.3](https://www.python.org/downloads/release/python-3153/) and run `uv sync --locked --python 3.15.3`. Docling may compile native dependencies when wheels are unavailable.
+If uv cannot download the pinned interpreter, install [Python 3.15.3](https://www.python.org/downloads/release/python-3153/) and run `uv sync --locked --python 3.15.3`.
 
 ## Embedding database migrations
 
@@ -48,6 +48,8 @@ Set `OLLAMA_BASE_URL` in the root `.env` if Ollama listens somewhere other than
 `http://127.0.0.1:11434`. Both backends use the repository-root `.storage`
 directory by default. If deployed separately, give both access to the same
 directory and set the absolute `UPLOAD_STORAGE_PATH` for each process.
+Set `LLAMA_CLOUD_API_KEY` in the root `.env` to a LlamaCloud API key. PDF
+contents are uploaded to LlamaParse for processing and usage may incur charges.
 
 Run the standalone consumer from `be-python`, independently of FastAPI:
 
@@ -60,14 +62,13 @@ Start the broker with `npm run rabbitmq:up` from `be-node`, and start the NestJS
 
 POST `{"message":"Hello from NestJS"}` to `http://127.0.0.1:3001/rabbitmq/test`, or use the Bruno request. The worker decodes the NestJS `test.message` envelope, logs its UUID and text, then acknowledges it. It declares the same durable queue, uses prefetch `1`, and reconnects after broker interruptions. Stop it with Ctrl-C or SIGTERM.
 
-The worker also consumes `document.uploaded` from `document_uploads`. It extracts
-PDF text locally using Docling, embeds overlapping page chunks in Ollama, and
-acknowledges the delivery after all rows commit. Docling may download its PDF
-layout and table model weights on the first run. This pipeline indexes new
-uploads with a text layer. It leaves original files on disk and skips a
-document whose vectors have already been committed.
+The worker also consumes `document.uploaded` from `document_uploads`. It sends
+PDFs to LlamaParse, embeds overlapping page chunks in Ollama, and acknowledges
+the delivery after all rows commit. It leaves original files on disk and skips a
+document whose vectors have already been committed. Previously indexed documents
+are not reprocessed automatically.
 
-Malformed events, unreadable PDFs, and PDFs without indexable text go to
+Malformed events, files without a PDF signature, and PDFs without indexable text go to
 `document_uploads.dead`. Temporary failures are retried with a delay, up to the
 quorum queue's delivery limit. Inspect failed messages in RabbitMQ Management
 and use the worker logs to find the reason by document ID. After correcting the
@@ -81,3 +82,18 @@ Run worker tests:
 ```sh
 uv run --locked python -m unittest discover -s tests -v
 ```
+
+## Code structure
+
+The API and worker are independent processes assembled at their entry points:
+
+- `src/be_python/domain`: document types and domain errors.
+- `src/be_python/application`: ingestion use case and the ports it requires.
+- `src/be_python/infrastructure`: filesystem, PDF parsing, Ollama, and PostgreSQL adapters.
+- `src/be_python/interfaces`: FastAPI routes and RabbitMQ event handling.
+- `src/be_python/composition.py`: environment-based worker dependency construction.
+
+Add future retrieval use cases and their ports in `application`, HTTP endpoints in
+`interfaces/http`, and external-service adapters in `infrastructure`. Keep the
+application independent of the delivery mechanism and infrastructure. The stable
+entry points remain `be_python.main:app` and `python -m be_python.worker`.
