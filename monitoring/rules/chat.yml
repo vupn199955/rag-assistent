@@ -1,0 +1,44 @@
+groups:
+  - name: chat-assistant
+    rules:
+      - alert: ChatBackendUnavailable
+        expr: up{job=~"be-node|be-python"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Chat backend is unavailable
+          description: "{{ $labels.job }} has not been scraped successfully for two minutes. Check the service and Prometheus targets."
+      - alert: ChatGenerationFailureRateHigh
+        expr: |
+          (
+            sum(increase(chat_generations_total{job="be-node",outcome=~"failed|timeout"}[10m]))
+            /
+            sum(increase(chat_generations_total{job="be-node",outcome=~"completed|failed|timeout"}[10m])) > 0.05
+          )
+          and
+          (sum(increase(chat_generations_total{job="be-node",outcome=~"completed|failed|timeout"}[10m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Chat generation failures exceed five percent
+          description: At least 20 non-cancelled generations occurred in ten minutes and their failure rate stayed above five percent for five minutes. Check correlated Node and Python logs.
+      - alert: ChatFirstTokenSlow
+        expr: |
+          (histogram_quantile(0.95, sum by (le) (rate(chat_time_to_first_token_seconds_bucket{job="be-node"}[10m]))) > 15)
+          and
+          (sum(increase(chat_time_to_first_token_seconds_count{job="be-node"}[10m])) >= 20)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Chat first answer token is slow
+          description: First-answer-token p95 stayed above 15 seconds for ten minutes with at least 20 samples. Check retrieval and LLM latency.
+      - alert: ChatHistoryPersistenceFailed
+        expr: sum(increase(chat_persistence_failures_total{job="be-node"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Chat history could not be saved
+          description: A chat persistence operation failed in the last five minutes. Check PostgreSQL and correlated Node logs before trusting conversation history.
