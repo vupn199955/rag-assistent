@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/lib/http-client";
 import { createSession, InterruptedAnswerError, listMessages, listSessions, MAX_QUESTION_LENGTH, streamMessage, type ChatMessage, type ChatSession } from "@/lib/chat";
 import UploadForm from "./upload-form";
+import AssistantResponse from "./assistant-response";
 
 const selectedKey = "rag-assistant.selected-session";
 const button = "rounded-xl px-4 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
@@ -19,14 +20,6 @@ function mergeSessions(current: ChatSession[], next: ChatSession[]) {
 }
 function mergeMessages(current: ChatMessage[], next: ChatMessage[]) {
   return [...new Map([...current, ...next].map((message) => [message.id, message])).values()].sort((a, b) => a.position - b.position);
-}
-
-function MessageText({ message }: { message: ChatMessage }) {
-  const parts = message.content.split(/(\[[A-Za-z0-9_-]+\])/g);
-  return <>{parts.map((part, index) => {
-    const source = message.sources.find((item) => part === `[${item.id}]`);
-    return source ? <a key={index} href={`#source-${message.id}-${source.id}`} className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-4 dark:text-blue-300" aria-label={`Source ${source.id}: ${source.filename}, page ${source.page}`}>{part}</a> : <Fragment key={index}>{part}</Fragment>;
-  })}</>;
 }
 
 export default function ChatWorkspace() {
@@ -298,15 +291,15 @@ export default function ChatWorkspace() {
           <p className="px-1 text-xs leading-5 text-zinc-500">Shared local workspace · Conversations and PDFs are visible to everyone using this app.</p>
         </aside>
         <section aria-label="Chat" className="flex min-h-[65vh] min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900 lg:h-[calc(100vh-144px)]">
-          <div className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800"><h2 className="truncate text-sm font-semibold">{session?.title || "New conversation"}</h2><p className="mt-1 text-xs text-zinc-500">Searches all indexed PDFs and cites filename and page.</p></div>
+          <div className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800"><h2 className="truncate text-sm font-semibold">{session?.title || "New conversation"}</h2><p className="mt-1 text-xs text-zinc-500">Clear answers from your uploaded PDFs.</p></div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6" onScroll={(event) => { const target = event.currentTarget; scrollToBottom.current = target.scrollHeight - target.scrollTop - target.clientHeight < 100; }}>
             {messagesCursor && <div className="mb-6 text-center"><button type="button" onClick={() => void loadEarlier()} disabled={busy || loadingEarlier} className={`${button} border border-zinc-200 dark:border-zinc-700`}>{loadingEarlier ? "Loading…" : "Load earlier messages"}</button></div>}
             {loadingMessages ? <p role="status" className="py-10 text-center text-sm text-zinc-500">Loading conversation…</p> : !messages.length ? <div className="mx-auto max-w-md py-16 text-center"><div className="mx-auto mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-blue-50 text-xl text-blue-600 dark:bg-blue-950">✦</div><h3 className="text-xl font-semibold">What would you like to know?</h3><p className="mt-3 text-sm leading-6 text-zinc-500">Ask a question about your uploaded PDFs. If the documents do not contain the answer, the assistant will say so.</p></div> : <div className="space-y-6">{messages.map((message) => <article key={message.id} aria-label={message.role === "user" ? "Your message" : "Assistant answer"} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`min-w-0 max-w-[94%] rounded-2xl px-4 py-3 sm:max-w-[88%] ${message.role === "user" ? "bg-blue-600 text-white" : "bg-zinc-50 dark:bg-zinc-800"}`}>
               <p className={`mb-2 text-xs font-semibold ${message.role === "user" ? "text-blue-100" : "text-zinc-500 dark:text-zinc-400"}`}>{message.role === "user" ? "You" : "Assistant"}</p>
-              <div className="whitespace-pre-wrap break-words text-sm leading-7"><MessageText message={message} />{!message.content && message.status === "streaming" && <span className="text-zinc-500">Searching documents and preparing an answer…</span>}{!message.content && message.status !== "streaming" && message.role === "assistant" && <span className="text-zinc-500">No answer text was received.</span>}</div>
+              <div className="break-words text-sm leading-7">{message.role === "assistant" ? <AssistantResponse content={message.content} streaming={message.status === "streaming"} /> : <div className="whitespace-pre-wrap">{message.content}</div>}{!message.content && message.status === "streaming" && <span className="text-zinc-500">Searching documents and preparing an answer…</span>}{!message.content && message.status !== "streaming" && message.role === "assistant" && <span className="text-zinc-500">No answer text was received.</span>}</div>
               {message.role === "assistant" && message.status === "streaming" && <p role="status" className="mt-3 text-xs text-blue-600 dark:text-blue-300">Answer in progress…</p>}
               {message.role === "assistant" && (message.status === "interrupted" || message.status === "failed") && <p className="mt-3 text-xs font-medium text-amber-700 dark:text-amber-300">{message.status === "interrupted" ? "Interrupted · Partial answer" : "Failed · Answer may be incomplete"}</p>}
-              {message.sources.length > 0 && <details className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-700"><summary className="cursor-pointer text-xs font-semibold">Sources ({message.sources.length})</summary><div className="mt-3 space-y-3">{message.sources.map((source) => <div key={source.id} id={`source-${message.id}-${source.id}`} className="scroll-mt-4 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900"><p className="break-words text-xs font-semibold">[{source.id}] {source.filename} · Page {source.page}</p><p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-zinc-500 dark:text-zinc-400">{source.excerpt}</p></div>)}</div></details>}
+
             </div></article>)}</div>}
             <div ref={bottom} />
           </div>
@@ -315,7 +308,7 @@ export default function ChatWorkspace() {
             <p role="status" className="mb-3 empty:hidden text-sm text-zinc-500">{notice}</p>
             <label htmlFor="chat-question" className="sr-only">Ask a question about your PDFs</label>
             <textarea id="chat-question" value={content} onChange={(event) => setContent(event.target.value)} disabled={busy || loadingMessages || loadingSessions} rows={3} maxLength={MAX_QUESTION_LENGTH} placeholder="Ask about your documents…" aria-describedby="chat-help" className="block w-full resize-y rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-6 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:focus:ring-blue-950" />
-            <div className="mt-3 flex items-center justify-between gap-3"><p id="chat-help" className="text-xs leading-5 text-zinc-500">Answers can be mistaken. Check the cited PDF passages.</p>{busy ? <button type="button" onClick={() => current.current?.abort()} className={`${button} shrink-0 border border-zinc-300 dark:border-zinc-600`}>Stop</button> : <button type="submit" disabled={!valid || loadingMessages || loadingSessions} className={`${button} shrink-0 bg-blue-600 text-white hover:bg-blue-700`}>Send</button>}</div>
+            <div className="mt-3 flex items-center justify-between gap-3"><p id="chat-help" className="text-xs leading-5 text-zinc-500">Answers can be mistaken. Verify important details in your PDFs.</p>{busy ? <button type="button" onClick={() => current.current?.abort()} className={`${button} shrink-0 border border-zinc-300 dark:border-zinc-600`}>Stop</button> : <button type="submit" disabled={!valid || loadingMessages || loadingSessions} className={`${button} shrink-0 bg-blue-600 text-white hover:bg-blue-700`}>Send</button>}</div>
           </form>
         </section>
       </div>

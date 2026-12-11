@@ -47,15 +47,25 @@ async function question(text: string) {
 }
 
 describe("chat workspace", () => {
-  it("restores selected history, displays partial status, and links only known citations", async () => {
+  it("restores selected history and displays partial status without sources or citations", async () => {
     localStorage.setItem("rag-assistant.selected-session", session.id);
     api.listMessages.mockResolvedValue({ items: [{ id: "answer", sessionId: session.id, role: "assistant", content: "Result [S1] and unknown [S99] <img src=x>", status: "interrupted", sources: [source], createdAt: session.createdAt, position: 1, requestId: "request" }], nextCursor: null });
     await render();
     expect(api.listMessages).toHaveBeenCalledWith(session.id, null, expect.any(AbortSignal));
     expect(container.textContent).toContain("Interrupted · Partial answer");
-    expect(container.querySelectorAll('a[href^="#source-"]')).toHaveLength(1);
-    expect(container.textContent).toContain("Policy.pdf · Page 2");
+    expect(container.querySelectorAll('a[href^="#source-"]')).toHaveLength(0);
+    expect(container.textContent).not.toContain("Policy.pdf");
+    expect(container.textContent).not.toContain("[S1]");
+    expect(container.textContent).not.toContain("[S99]");
+    expect(container.textContent).not.toContain("Sources");
     expect(container.querySelector("img")).toBeNull();
+  });
+  it("keeps user Markdown and citations as literal text", async () => {
+    localStorage.setItem("rag-assistant.selected-session", session.id);
+    api.listMessages.mockResolvedValue({ items: [{ id: "question", sessionId: session.id, role: "user", content: "**Question** [S1] <img src=x>", status: "completed", sources: [], createdAt: session.createdAt, position: 0, requestId: "request" }], nextCursor: null });
+    await render();
+    expect(container.textContent).toContain("**Question** [S1] <img src=x>");
+    expect(container.querySelector("strong, img")).toBeNull();
   });
   it("creates and remembers a new session", async () => {
     await render();
