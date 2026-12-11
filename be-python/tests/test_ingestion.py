@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.error import URLError
 from unittest.mock import AsyncMock, Mock, patch
 
 from be_python.composition import create_ingester
@@ -100,6 +101,17 @@ class IngestionTests(unittest.TestCase):
 
 
 class UploadConsumerTests(unittest.IsolatedAsyncioTestCase):
+    @patch("be_python.interfaces.messaging.consumer.asyncio.sleep", new_callable=AsyncMock)
+    async def test_logs_connection_failure_reason_and_retries(self, sleep):
+        message = AsyncMock(body=upload_event(), headers={})
+        ingest = Mock(side_effect=URLError(ConnectionRefusedError(111, "Connection refused")))
+        with self.assertLogs("be_python.interfaces.messaging.consumer", level="WARNING") as logs:
+            await consume_upload(message, ingest)
+        self.assertIn("URLError: [Errno 111] Connection refused", logs.output[0])
+        sleep.assert_awaited_once_with(5)
+        message.reject.assert_awaited_once_with(requeue=True)
+        message.ack.assert_not_awaited()
+
     async def test_acknowledges_after_ingestion_or_duplicate_check(self):
         for result in (2, 0):
             with self.subTest(result=result):
