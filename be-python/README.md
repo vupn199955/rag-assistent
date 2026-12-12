@@ -80,8 +80,10 @@ disabled. Provider clients are reused by LiteLLM and closed at process shutdown.
   finish reason, and available usage. Heartbeat comments are emitted every 15s.
 
 Follow-ups are rewritten into standalone retrieval queries. Query embeddings use
-the `search_query:` prefix, while ingestion retains `search_document:`. The five
-nearest passages are capped at 20,000 characters and supplied as untrusted data.
+the `search_query:` prefix, while ingestion retains `search_document:`. Retrieval
+returns up to five passages with a cosine distance of 0.5 or less, nearest first.
+The passages are capped at 20,000 characters and supplied as untrusted data. If
+no passage meets the cutoff, the `sources` event contains an empty array.
 The prompt requires PDF evidence with `[S1]` citations and abstention when the
 passages do not support an answer. An empty index produces an explanatory answer
 without calling the LLM or Ollama. Usage aggregates rewrite and answer calls only

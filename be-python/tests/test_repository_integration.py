@@ -150,15 +150,22 @@ class RepositoryIntegrationTests(unittest.TestCase):
         self.assertEqual(nearest.chunk_index, 3)
         self.assertAlmostEqual(nearest.distance, 0.0)
 
-    def test_async_chat_retrieval_reads_existing_index_with_query_prefix(self):
+    def test_async_chat_retrieval_filters_by_cosine_distance(self):
         import httpx
         from sqlalchemy.ext.asyncio import create_async_engine
         from be_python.infrastructure.chat import AsyncPdfRetriever
         from be_python.interfaces.metrics import HttpMetrics
 
-        self.repository.save_if_absent(self.document, self.chunks)
-        response = httpx.Response(200, json={"embeddings": [vector(3)]}, request=httpx.Request("POST", "http://ollama/api/embed"))
-        client = Mock(post=AsyncMock(return_value=response))
+        nearby = vector(3)
+        nearby[4] = 1.0
+        self.repository.save_if_absent(self.document, [
+            *self.chunks, EmbeddedChunk(17, 2, "Related synthetic chunk", nearby),
+        ])
+        embed_request = httpx.Request("POST", "http://ollama/api/embed")
+        client = Mock(post=AsyncMock(side_effect=[
+            httpx.Response(200, json={"embeddings": [vector(3)]}, request=embed_request),
+            httpx.Response(200, json={"embeddings": [vector(18)]}, request=embed_request),
+        ]))
 
         async def retrieve():
             engine = create_async_engine(self.engine.url)
@@ -166,10 +173,10 @@ class RepositoryIntegrationTests(unittest.TestCase):
                 retriever = AsyncPdfRetriever(engine, client, "http://ollama", HttpMetrics())
                 self.assertTrue(await retriever.has_documents())
                 passages = await retriever.search("synthetic question")
-                self.assertEqual(passages[0].chunk_index, 3)
+                self.assertEqual([passage.chunk_index for passage in passages], [3, 17])
                 self.assertEqual(passages[0].document_id, str(self.document.id))
-                self.assertLessEqual(len(passages), 5)
                 self.assertEqual(client.post.await_args.kwargs["json"]["input"], ["search_query: synthetic question"])
+                self.assertEqual(await retriever.search("unrelated question"), [])
             finally:
                 await engine.dispose()
 
