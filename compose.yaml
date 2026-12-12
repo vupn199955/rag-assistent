@@ -47,6 +47,13 @@ services:
       DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
       RABBITMQ_URL: ${COMPOSE_RABBITMQ_URL:-}
       RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-test_queue}
+      # Recreate be-node on every replica after changing credentials or admin membership.
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-http://localhost:3001/admin/auth/google/callback}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ADMIN_EMAIL_ALLOWLIST: ${ADMIN_EMAIL_ALLOWLIST:-}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       UPLOAD_STORAGE_PATH: /storage
       PYTHON_API_BASE_URL: http://be-python:8000
@@ -110,6 +117,7 @@ services:
   fe:
     build: ./fe
     environment:
+      API_BASE_URL: http://be-node:3001
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:3001}
     command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
     ports:

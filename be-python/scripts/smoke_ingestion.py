@@ -44,9 +44,30 @@ def synthetic_pdf() -> bytes:
     return bytes(result)
 
 
+def upload_pdf(api: str, session: str, filename: str) -> dict:
+    session_request = Request(f"{api}/admin/session")
+    cookie = f"rag_admin_session={session}"
+    session_request.add_unredirected_header("Cookie", cookie)
+    with urlopen(session_request, timeout=10) as response:
+        csrf_token = json.load(response)["csrfToken"]
+
+    boundary = uuid4().hex
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            "Content-Type: application/pdf\r\n\r\n").encode()
+    body += synthetic_pdf() + f"\r\n--{boundary}--\r\n".encode()
+    request = Request(f"{api}/upload", data=body,
+                      headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    request.add_unredirected_header("Cookie", cookie)
+    request.add_unredirected_header("X-CSRF-Token", csrf_token)
+    with urlopen(request, timeout=30) as response:
+        if response.status != 201:
+            raise RuntimeError(f"Expected upload HTTP 201, received {response.status}")
+        return json.load(response)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--api-url", default="http://127.0.0.1:3001")
+    parser.add_argument("--api-url", default="http://localhost:3001")
     parser.add_argument("--timeout", type=int, default=420)
     args = parser.parse_args()
     if args.timeout <= 0:
@@ -54,6 +75,10 @@ def main():
     url = os.environ.get("VECTOR_DATABASE_URL")
     if not url or not os.environ.get("LLAMA_CLOUD_API_KEY", "").strip():
         parser.error("Load VECTOR_DATABASE_URL and LLAMA_CLOUD_API_KEY from the root .env")
+    session = os.environ.get("RAG_ADMIN_SESSION", "").strip()
+    if not session or not all(c.isascii() and (c.isalnum() or c in "-_.") for c in session):
+        parser.error("Supply the browser cookie value in RAG_ADMIN_SESSION")
+    api = args.api_url.rstrip("/")
     ollama = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
     try:
         with urlopen(f"{ollama}/api/tags", timeout=10) as response:
@@ -68,16 +93,7 @@ def main():
         with engine.connect() as connection:
             connection.execute(text("SELECT embedding FROM document_embeddings LIMIT 0"))
         filename = f"ingestion-smoke-{uuid4().hex}.pdf"
-        boundary = uuid4().hex
-        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-                "Content-Type: application/pdf\r\n\r\n").encode()
-        body += synthetic_pdf() + f"\r\n--{boundary}--\r\n".encode()
-        request = Request(f"{args.api_url.rstrip('/')}/upload", data=body,
-                          headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-        with urlopen(request, timeout=30) as response:
-            if response.status != 201:
-                raise RuntimeError(f"Expected upload HTTP 201, received {response.status}")
-            uploaded = json.load(response)
+        uploaded = upload_pdf(api, session, filename)
         document_id = UUID(uploaded["id"])
         print(f"Uploaded synthetic PDF documentId={document_id}", flush=True)
         deadline = time.monotonic() + args.timeout

@@ -212,13 +212,20 @@ stubbed in this suite; PostgreSQL and pgvector are real.
 Start the stack following the root README, including database migrations and the
 `python-worker`. Ensure the worker can reach LlamaCloud and Ollama, and pull
 `nomic-embed-text:v1.5`. For a host worker, use the worker command above instead
-of running a second consumer alongside the Docker worker. From `be-python`:
+of running a second consumer alongside the Docker worker. Sign in with an
+allowlisted account and copy the short-lived cookie value from browser storage
+as described in [the Node README](../be-node/README.md#pdf-uploads). From
+`be-python`, use a private environment variable. For example, in Bash, paste
+the value at the hidden prompt and press Enter:
 
 ```sh
+read -rs -p "Admin session cookie: " RAG_ADMIN_SESSION && export RAG_ADMIN_SESSION
 uv run --locked --env-file ../.env python scripts/smoke_ingestion.py
+unset RAG_ADMIN_SESSION
 ```
 
-The script checks Ollama model availability and the embedding table, generates
+The script checks Ollama model availability and the embedding table, retrieves
+a CSRF token from the configured API using the cookie, generates
 a two-page synthetic PDF in memory, uploads it through NestJS `POST /upload`,
 and polls for committed vectors. It checks page coverage, chunk ordering, source
 metadata, the model, 768 dimensions, and a cosine self-match query. Override

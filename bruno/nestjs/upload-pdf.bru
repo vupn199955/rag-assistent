@@ -12,6 +12,8 @@ post {
 
 headers {
   Accept: application/json
+  Cookie: rag_admin_session={{adminSession}}
+  X-CSRF-Token: {{adminCsrfToken}}
 }
 
 body:multipart-form {
@@ -32,6 +34,8 @@ tests {
 docs {
   # Upload a PDF
 
+  Set adminSession and adminCsrfToken as private local secret variables using
+  the signed-in browser values described in the Node README. Use the same API host.
   In Body > Multipart Form, select a local PDF for the `file` field before sending.
   Bruno generates the multipart Content-Type boundary automatically.
 
@@ -41,7 +45,7 @@ docs {
   not fully validated.
 
   Files are saved as <uuid>.pdf in the repository-root .storage/ folder.
-  HTTP 201 returns filename, originalName, size (bytes), and mimetype.
+  HTTP 201 returns id, filename, originalName, size (bytes), and mimetype.
   Missing, extra, or invalid files return 400; oversized files return 413;
   storage failures return 500.
 }
