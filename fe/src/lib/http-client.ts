@@ -1,4 +1,12 @@
-const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001").replace(/\/+$/, "");
+const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001";
+
+export function publicApiUrl(path: string): string {
+  return apiUrl(baseUrl, path);
+}
+
+function apiUrl(base: string, path: string): string {
+  return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+}
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -7,11 +15,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch(path: string, options?: RequestInit): Promise<Response> {
+export async function apiFetch(path: string, options?: RequestInit, base = baseUrl): Promise<Response> {
   const headers = new Headers(options?.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
   try {
-    return await fetch(`${baseUrl}/${path.replace(/^\/+/, "")}`, {
+    return await fetch(apiUrl(base, path), {
       ...options,
       headers,
     });
@@ -30,8 +38,8 @@ export async function responseError(response: Response, context: "request" | "up
   return new ApiError(details || `${context === "upload" ? "Upload" : "Request"} failed (HTTP ${response.status}). Please try again.`, response.status);
 }
 
-export async function httpRequest(path: string, options?: RequestInit, context: "request" | "upload" = "request"): Promise<unknown> {
-  const response = await apiFetch(path, options);
-  if (!response.ok) throw await responseError(response, context);
+export async function httpRequest(path: string, options?: RequestInit, base?: string): Promise<unknown> {
+  const response = await apiFetch(path, options, base);
+  if (!response.ok) throw await responseError(response);
   return response.json().catch(() => null);
 }

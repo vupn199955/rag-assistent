@@ -1,9 +1,15 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { uploadDocument, validatePdf } from "@/lib/documents";
+import { uploadDocument, validatePdf, type UploadedDocument } from "@/lib/documents";
 
-export default function UploadForm() {
+interface UploadFormProps {
+  csrfToken: string;
+  onUploaded: (document: UploadedDocument) => void;
+  onUploadError: (cause: unknown) => Promise<string>;
+}
+
+export default function UploadForm({ csrfToken, onUploaded, onUploadError }: UploadFormProps) {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -17,7 +23,6 @@ export default function UploadForm() {
     const selected = event.target.files?.[0];
     setFile(null);
     setError("");
-    setSuccess("");
     if (!selected) return;
     try {
       await validatePdf(selected);
@@ -38,12 +43,13 @@ export default function UploadForm() {
     setError("");
     setSuccess("");
     try {
-      const document = await uploadDocument(file);
-      setSuccess(`${document.originalName} was uploaded successfully.`);
+      const document = await uploadDocument(file, csrfToken);
+      setSuccess(`Received ${document.originalName}.`);
       setFile(null);
       if (input.current) input.current.value = "";
+      onUploaded(document);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Upload failed. Please try again.");
+      setError(await onUploadError(cause));
     } finally {
       locked.current = false;
       setBusy(false);

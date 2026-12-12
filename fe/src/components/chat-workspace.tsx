@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/lib/http-client";
 import { createSession, InterruptedAnswerError, listMessages, listSessions, MAX_QUESTION_LENGTH, streamMessage, type ChatMessage, type ChatSession } from "@/lib/chat";
-import UploadForm from "./upload-form";
 import AssistantResponse from "./assistant-response";
 
 const selectedKey = "rag-assistant.selected-session";
@@ -273,7 +272,7 @@ export default function ChatWorkspace() {
         </div>
       </header>
       <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="space-y-4" aria-label="Conversations and documents">
+        <aside className="space-y-4" aria-label="Conversations">
           <button type="button" onClick={() => void newSession()} disabled={loadingSessions} className={`${button} w-full bg-blue-600 text-white hover:bg-blue-700`}>+ New session</button>
           <details open className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
             <summary className="cursor-pointer text-sm font-semibold">Saved conversations</summary>
@@ -282,11 +281,6 @@ export default function ChatWorkspace() {
               {!sessions.length && <p className="py-2 text-sm text-zinc-500">{loadingSessions ? "Loading conversations…" : "Your conversations will appear here."}</p>}
             </nav>
             {sessionsCursor && <button type="button" onClick={() => void loadMoreSessions()} disabled={loadingSessions} className={`${button} mt-2 w-full text-blue-600`}>{loadingSessions ? "Loading…" : "Load more sessions"}</button>}
-          </details>
-          <details className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-            <summary className="cursor-pointer text-sm font-semibold">Upload a PDF</summary>
-            <p className="mt-3 text-xs leading-5 text-zinc-500">All indexed PDFs are available to every conversation. Processing continues after upload.</p>
-            <UploadForm />
           </details>
           <p className="px-1 text-xs leading-5 text-zinc-500">Shared local workspace · Conversations and PDFs are visible to everyone using this app.</p>
         </aside>
