@@ -27,6 +27,7 @@ from be_python.infrastructure.embeddings import DIMENSIONS, EMBEDDING_MODEL
 from be_python.interfaces.metrics import HttpMetrics
 
 logger = logging.getLogger("be_python.chat")
+MAX_COSINE_DISTANCE = 0.5
 # Keep document contents and upstream diagnostics out of library debug output.
 litellm.turn_off_message_logging = True
 litellm.suppress_debug_info = True
@@ -158,8 +159,10 @@ class AsyncPdfRetriever:
                     rows = (await connection.execute(text("""
                         SELECT document_id, original_name, page_number, chunk_index, content
                         FROM document_embeddings WHERE model = :model
+                            AND (embedding <=> CAST(:vector AS vector)) <= :max_distance
                         ORDER BY embedding <=> CAST(:vector AS vector) LIMIT 5
-                    """), {"model": EMBEDDING_MODEL, "vector": json.dumps(vector)})).mappings().all()
+                    """), {"model": EMBEDDING_MODEL, "vector": json.dumps(vector),
+                           "max_distance": MAX_COSINE_DISTANCE})).mappings().all()
                 passages: list[Passage] = []
                 remaining = 20_000
                 for row in rows:

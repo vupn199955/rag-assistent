@@ -291,7 +291,9 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         calls = connection.execute.await_args_list
         self.assertIn("READ ONLY", str(calls[0].args[0]))
         self.assertIn("WHERE model = :model", str(calls[-1].args[0]))
+        self.assertIn("(embedding <=> CAST(:vector AS vector)) <= :max_distance", str(calls[-1].args[0]))
         self.assertEqual(calls[-1].args[1]["model"], "nomic-embed-text:v1.5")
+        self.assertEqual(calls[-1].args[1]["max_distance"], 0.5)
 
     async def test_invalid_embedding_and_db_errors_are_sanitized(self):
         response = httpx.Response(200, json={"embeddings": [[1.]]}, request=httpx.Request("POST", "http://ollama"))
