@@ -124,23 +124,52 @@ HTTP tests replace the broker client with a mock; use the steps above to verify 
 
 ## PDF uploads
 
-Browser requests use the `CORS_ORIGINS` comma-separated allowlist. It defaults to
-`http://localhost:3000,http://127.0.0.1:3000`. Configure exact frontend origins
-without trailing slashes for other environments.
+Register a Google OAuth **Web application** with the exact public
+`GOOGLE_CALLBACK_URL` (locally `http://localhost:3001/admin/auth/google/callback`).
+Google documents the [web client and callback setup](https://developers.google.com/identity/openid-connect/openid-connect#appsetup).
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, a randomly generated
+`ADMIN_SESSION_SECRET` of at least 32 bytes, and a comma-separated
+`ADMIN_EMAIL_ALLOWLIST` in the NestJS deployment. Only exact, verified emails
+qualify after trimming and lowercasing. An empty list denies every account.
+After editing the environment, restart every Node process or run
+`docker compose up -d --force-recreate be-node`. Removal takes effect on the
+next protected request. Rotating the session secret invalidates existing cookies.
 
-`POST /upload` accepts one multipart file under the `file` field, up to 100 MB
-(100,000,000 bytes). The file must be nonempty, have a `.pdf` extension (case
-insensitive), use MIME type `application/pdf`, and start with the PDF header
-signature. This checks the format signature, not the complete PDF structure.
+Use one public hostname and scheme for the portal and API. Locally use
+`localhost:3000` and `localhost:3001` consistently. In production use HTTPS
+and route the public API base to NestJS (for example under `/api`, stripping
+that prefix at ingress). Register the callback including that prefix.
+Set `FRONTEND_ORIGIN` to the portal origin and include it in the explicit
+comma-separated `CORS_ORIGINS`. The portal's server uses `API_BASE_URL`
+(`http://be-node:3001` in Compose) to forward the session cookie. Browser
+requests to the API across ports need `credentials: 'include'`.
 
-```sh
-curl -i http://127.0.0.1:3001/upload \
-  -F 'file=@/path/to/document.pdf;type=application/pdf'
-```
+Open the API's `GET /admin/auth/google` in a browser. After sign-in, NestJS
+redirects to the portal's `/admin` and sets a 30-minute host-only HttpOnly
+`rag_admin_session` cookie at `/`, with SameSite=Lax and Secure on HTTPS.
+An ineligible account is redirected to `/admin/login?error=access-denied`.
+Other sign-in failures redirect to `/admin/login?error=sign-in-failed`.
 
-Alternatively, open `bruno/nestjs/upload-pdf.bru` and select a local PDF in
-**Body > Multipart Form > file** before sending. Let Bruno set the multipart
-Content-Type boundary.
+With that browser session, visit the API's `GET /admin/session` to obtain
+`csrfToken`. In browser developer tools under **Application/Storage → Cookies**,
+copy the cookie value. In Bruno's local environment secret fields, paste the
+cookie value into `adminSession` and the matching token into `adminCsrfToken`.
+Keep both values out of shared environments, logs and shell history. Select
+a PDF in **Body → Multipart Form → file** of `bruno/nestjs/upload-pdf.bru`.
+Bruno sets the multipart boundary and sends the cookie and `X-CSRF-Token`.
+Sign in again and replace both values when the session expires.
+
+`GET /admin/documents` lists all committed documents, including uploads awaiting
+indexing, as `{ items: [{ id, originalName, createdAt }] }`. Rows sort by UTC creation
+time descending, then ID descending. Session and list responses use `Cache-Control: no-store`. All protected
+routes return 401 for a missing, invalid or expired session and 403 for a
+removed account. Upload also returns 403 for a missing or incorrect CSRF token.
+
+`POST /upload` accepts one nonempty PDF with a .pdf extension (case insensitive),
+MIME type `application/pdf` and a PDF signature. The file limit is exactly
+100,000,000 bytes. Configure each ingress/proxy body limit to accommodate the
+**full multipart request**, including boundaries and headers in addition to
+those file bytes (for example, 101 MiB).
 
 The server creates `.storage/` at the repository root and saves uploads as
 `<uuid>.pdf`, independently of the working directory. For a different location,

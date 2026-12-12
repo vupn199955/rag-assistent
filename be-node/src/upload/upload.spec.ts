@@ -7,9 +7,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
+import {
+  AdminSessions,
+  SESSION_COOKIE,
+  SESSION_MS,
+} from '../admin/admin-session.js';
 import { corsOptions } from '../cors.js';
 import { PrismaService } from '../database/prisma.module.js';
-import { MAX_PDF_SIZE } from './upload.controller.js';
+import { MAX_PDF_SIZE, UploadController } from './upload.controller.js';
 import { UploadModule } from './upload.module.js';
 import { UPLOAD_STORAGE_PATH } from './upload.service.js';
 
@@ -19,10 +24,13 @@ const pdf = Buffer.from(
 
 describe('PDF upload', () => {
   let app: INestApplication;
+  let cookie: string;
+  let csrfToken: string;
   let directory: string;
   let storage: string;
   const transaction = { document: { create: vi.fn() } };
   const db = {
+    document: { findMany: vi.fn() },
     $transaction: vi.fn((write: (tx: typeof transaction) => Promise<void>) =>
       write(transaction),
     ),
@@ -45,6 +53,8 @@ describe('PDF upload', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.stubEnv('ADMIN_SESSION_SECRET', 'unit-test-secret'.repeat(3));
+    vi.stubEnv('ADMIN_EMAIL_ALLOWLIST', 'admin@example.org');
     directory = await mkdtemp(join(tmpdir(), 'rag-upload-'));
     storage = join(directory, '.storage');
     const module = await testingModule()
@@ -54,12 +64,24 @@ describe('PDF upload', () => {
     app = module.createNestApplication({ logger: false });
     app.enableCors(corsOptions());
     await app.init();
+    cookie =
+      SESSION_COOKIE + '=' + app.get(AdminSessions).issue('admin@example.org');
+    csrfToken = app.get(AdminSessions).authorize(cookie).csrfToken;
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
     await app?.close();
     await rm(directory, { recursive: true, force: true });
   });
+
+  function upload() {
+    return request(app.getHttpServer())
+      .post('/upload')
+      .set('Cookie', cookie)
+      .set('X-CSRF-Token', csrfToken);
+  }
 
   async function expectNoUploads() {
     await expect(readdir(directory)).resolves.toEqual([]);
@@ -75,6 +97,7 @@ describe('PDF upload', () => {
         .set('Origin', origin)
         .set('Access-Control-Request-Method', 'POST')
         .expect('Access-Control-Allow-Origin', origin)
+        .expect('Access-Control-Allow-Credentials', 'true')
         .expect(204);
     },
   );
@@ -88,8 +111,9 @@ describe('PDF upload', () => {
   });
 
   it('supports a configured origin allowlist', () => {
-    expect(corsOptions(' https://app.example, https://other.example, ').origin)
-      .toEqual(['https://app.example', 'https://other.example']);
+    expect(
+      corsOptions(' https://app.example, https://other.example, ').origin,
+    ).toEqual(['https://app.example', 'https://other.example']);
     expect(corsOptions('').origin).toEqual([]);
   });
 
@@ -101,6 +125,95 @@ describe('PDF upload', () => {
     await module.close();
   });
 
+  it('returns the session-bound upload token', async () => {
+    await request(app.getHttpServer())
+      .get('/admin/session')
+      .set('Cookie', cookie)
+      .expect('Cache-Control', 'no-store')
+      .expect(200, { csrfToken });
+  });
+
+  it.each(['missing', 'invalid', 'expired', 'revoked'])(
+    'denies all protected routes for a %s session',
+    async (kind) => {
+      if (kind === 'expired') vi.setSystemTime(Date.now() + SESSION_MS + 1000);
+      if (kind === 'revoked') vi.stubEnv('ADMIN_EMAIL_ALLOWLIST', '');
+      const expected = kind === 'revoked' ? 403 : 401;
+      const api = request(app.getHttpServer());
+      for (const path of ['/admin/session', '/admin/documents', '/upload']) {
+        const req =
+          path === '/upload'
+            ? api.post(path).attach('file', pdf, 'document.pdf')
+            : api.get(path);
+        if (kind !== 'missing')
+          req.set('Cookie', kind === 'invalid' ? cookie + 'bad' : cookie);
+        await req.set('X-CSRF-Token', csrfToken).expect(expected);
+      }
+      expect(db.document.findMany).not.toHaveBeenCalled();
+      await expectNoUploads();
+    },
+  );
+
+  it.each(['missing', 'incorrect'])(
+    'rejects a %s CSRF token before multipart validation',
+    async (kind) => {
+      const req = request(app.getHttpServer())
+        .post('/upload')
+        .set('Cookie', cookie);
+      if (kind === 'incorrect') req.set('X-CSRF-Token', 'wrong');
+      await req.attach('wrong-field', pdf, 'document.pdf').expect(403);
+      await expectNoUploads();
+    },
+  );
+
+  it('lists stored document metadata including pre-portal rows and handles an empty list', async () => {
+    const old = {
+      id: 'old-id',
+      originalName: 'Archive.pdf',
+      createdAt: new Date('2020-01-02T00:00:00Z'),
+    };
+    for (const items of [[old], []]) {
+      db.document.findMany.mockResolvedValueOnce(items);
+      await request(app.getHttpServer())
+        .get('/admin/documents')
+        .set('Cookie', cookie)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, JSON.parse(JSON.stringify({ items })));
+    }
+    expect(db.document.findMany).toHaveBeenCalledWith({
+      select: { id: true, originalName: true, createdAt: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  });
+
+  it('waits for commit and returns with the relay paused', async () => {
+    const prepared = Promise.withResolvers<void>();
+    const commit = Promise.withResolvers<void>();
+    db.$transaction.mockImplementationOnce(async (write) => {
+      await write(transaction);
+      prepared.resolve();
+      await commit.promise;
+    });
+    const received = vi.fn();
+    const receipt = app
+      .get(UploadController)
+      .upload({
+        originalname: 'document.pdf',
+        mimetype: 'application/pdf',
+        buffer: pdf,
+        size: pdf.length,
+      } as Express.Multer.File)
+      .then(received);
+    await prepared.promise;
+    expect(received).not.toHaveBeenCalled();
+    expect(outbox.notify).not.toHaveBeenCalled();
+    commit.resolve();
+    await receipt;
+    expect(received).toHaveBeenCalledWith(
+      expect.objectContaining({ originalName: 'document.pdf' }),
+    );
+  });
+
   it('saves exact bytes and records metadata and the event in one transaction', async () => {
     outbox.add.mockImplementationOnce(
       async (_tx, event: { payload: { filename: string } }) => {
@@ -110,8 +223,7 @@ describe('PDF upload', () => {
         expect(outbox.notify).not.toHaveBeenCalled();
       },
     );
-    const response = await request(app.getHttpServer())
-      .post('/upload')
+    const response = await upload()
       .attach('file', pdf, {
         filename: 'document.PDF',
         contentType: 'application/pdf',
@@ -142,10 +254,7 @@ describe('PDF upload', () => {
 
   it('removes the file and does not wake the relay if the transaction rolls back', async () => {
     outbox.add.mockRejectedValueOnce(new Error('outbox insert failed'));
-    await request(app.getHttpServer())
-      .post('/upload')
-      .attach('file', pdf, 'document.pdf')
-      .expect(500);
+    await upload().attach('file', pdf, 'document.pdf').expect(500);
 
     expect(await readdir(storage)).toEqual([]);
     expect(outbox.notify).not.toHaveBeenCalled();
@@ -156,10 +265,7 @@ describe('PDF upload', () => {
       await write(transaction);
       throw new Error('connection closed during commit');
     });
-    await request(app.getHttpServer())
-      .post('/upload')
-      .attach('file', pdf, 'document.pdf')
-      .expect(500);
+    await upload().attach('file', pdf, 'document.pdf').expect(500);
 
     expect(await readdir(storage)).toHaveLength(1);
     expect(outbox.notify).not.toHaveBeenCalled();
@@ -168,8 +274,7 @@ describe('PDF upload', () => {
   it('does not overwrite repeated original filenames or trust path components', async () => {
     const filenames: string[] = [];
     for (let i = 0; i < 2; i++) {
-      const response = await request(app.getHttpServer())
-        .post('/upload')
+      const response = await upload()
         .attach('file', pdf, {
           filename: '../../document.pdf',
           contentType: 'application/pdf',
@@ -195,8 +300,7 @@ describe('PDF upload', () => {
   ])(
     'rejects %s without writing files',
     async (_label, content, filename, contentType) => {
-      await request(app.getHttpServer())
-        .post('/upload')
+      await upload()
         .attach('file', content, { filename, contentType })
         .expect(400);
       await expectNoUploads();
@@ -204,21 +308,17 @@ describe('PDF upload', () => {
   );
 
   it('rejects missing files', async () => {
-    await request(app.getHttpServer()).post('/upload').send({}).expect(400);
+    await upload().send({}).expect(400);
     await expectNoUploads();
   });
 
   it('rejects the wrong field', async () => {
-    await request(app.getHttpServer())
-      .post('/upload')
-      .attach('document', pdf, 'document.pdf')
-      .expect(400);
+    await upload().attach('document', pdf, 'document.pdf').expect(400);
     await expectNoUploads();
   });
 
   it('rejects multiple files without saving the first', async () => {
-    await request(app.getHttpServer())
-      .post('/upload')
+    await upload()
       .attach('file', pdf, 'one.pdf')
       .attach('file', pdf, 'two.pdf')
       .expect(400);
@@ -228,26 +328,19 @@ describe('PDF upload', () => {
   it('accepts exactly 100 MB', async () => {
     const content = Buffer.alloc(MAX_PDF_SIZE, 32);
     pdf.copy(content);
-    await request(app.getHttpServer())
-      .post('/upload')
-      .attach('file', content, 'large.pdf')
-      .expect(201);
+    await upload().attach('file', content, 'large.pdf').expect(201);
   });
 
   it('rejects uploads larger than 100 MB without writing files', async () => {
     const content = Buffer.alloc(MAX_PDF_SIZE + 1, 32);
     pdf.copy(content);
-    await request(app.getHttpServer())
-      .post('/upload')
-      .attach('file', content, 'large.pdf')
-      .expect(413);
+    await upload().attach('file', content, 'large.pdf').expect(413);
     await expectNoUploads();
   });
 
   it('returns 500 when storage is unavailable', async () => {
     await writeFile(storage, 'blocked');
-    const response = await request(app.getHttpServer())
-      .post('/upload')
+    const response = await upload()
       .attach('file', pdf, 'document.pdf')
       .expect(500);
     expect(response.body.message).toBe('Unable to store uploaded PDF');

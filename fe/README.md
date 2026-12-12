@@ -27,20 +27,17 @@ to allow the frontend. Defaults are `http://localhost:3000` and
 
 ## Upload behavior
 
-Select a nonempty PDF up to **100 MB (100,000,000 bytes)**, then click Upload.
-The frontend checks the filename, MIME type (when available), size, and `%PDF-`
-header; NestJS validates the upload again. An empty browser MIME type is normalized
-to `application/pdf` after validation. Upload success confirms storage, not the
-completion of background document processing. Failed uploads retain the selection
-for manual retry; requests are never retried automatically.
+NestJS requires an admin session and its CSRF token for PDF uploads. Until the
+admin portal is wired, use the authorized Bruno request described in the
+[Node upload instructions](../be-node/README.md#pdf-uploads).
 
 ## Chat behavior
 
 The homepage lists saved conversations and their history. **New session** creates
 a conversation; sending from the initial empty screen creates one automatically.
 The selected session ID is remembered in browser storage, while all conversation
-content is loaded from Node. This is a shared local workspace without sign-in:
-sessions and PDFs are visible to everyone using the app.
+content is loaded from Node. Chat history and answers from indexed PDFs are shared across the local
+workspace. The document list and upload endpoint require an admin session.
 
 The frontend calls Node's `/chat/sessions` endpoints directly. Messages use a
 streaming `POST` with SSE events (`meta`, `sources`, `delta`, `done`, `error`), not
@@ -56,7 +53,7 @@ not automatically resent, including on a
 All indexed PDFs are searched. Source cards show filename, page and an excerpt;
 only citation identifiers matching returned sources become links. Answer and
 source text are escaped rather than rendered as HTML. The frontend has no
-MiniMax credentials. Uploads remain available in the sidebar; indexing happens
+MiniMax credentials. PDF indexing happens
 asynchronously, so a newly uploaded PDF may not be searchable immediately.
 
 History pagination loads earlier messages above the current conversation; session

@@ -1,3 +1,4 @@
+import { AdminModule } from './admin/admin.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -11,6 +12,7 @@ import { ChatModule } from './chat/chat.module.js';
 @Module({
   imports: [
     MonitoringModule,
+    AdminModule,
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env', '../.env'] }),
     RabbitmqModule,
     UploadEventsModule,

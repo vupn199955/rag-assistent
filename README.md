@@ -49,7 +49,7 @@ for host-based development, migration workflows, and the upload pipeline.
 ## Chat
 
 The homepage includes saved sessions, a streaming conversation, a **New session**
-button, and PDF upload. Upload a PDF, allow the worker to finish indexing it, and
+button. Upload a PDF using the [authorized Bruno request](be-node/README.md#pdf-uploads), allow the worker to finish indexing it, and
 ask a question. Answers search all indexed PDFs and cite filename/page sources.
 The assistant is instructed to explain when the passages do not support an answer.
 An uploaded PDF is not searchable until its ingestion succeeds.
