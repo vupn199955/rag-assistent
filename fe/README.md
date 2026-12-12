@@ -1,35 +1,45 @@
 # RAG Assistant frontend
 
-A Next.js workspace for chatting with indexed PDFs and uploading one PDF at a
-time. Tailwind CSS is configured with its Turbopack loader.
+A Next.js workspace for chatting with indexed PDFs. Administrators sign in
+with Google to view and upload PDFs. Tailwind CSS uses its Turbopack loader.
 
 ## Local development
 
 Run `npm ci`, then `npm run dev` and open http://localhost:3000.
 Start NestJS and its dependencies using the [root instructions](../README.md).
 
-The browser sends `POST /upload` directly to NestJS using multipart field `file`.
-The default API base URL is `http://localhost:3001`. To override it, create
-`fe/.env.local`:
+Set the API URLs in `fe/.env.local` when developing outside Compose. Both
+default to `http://localhost:3001`.
 
 ```dotenv
 NEXT_PUBLIC_API_BASE_URL=http://localhost:3001
+API_BASE_URL=http://localhost:3001
 ```
 
-Restart the dev server after changing this value. Next.js embeds public variables
-at build time, so production builds must receive the correct URL before building.
-Use a browser-accessible URL, rather than the Docker service name.
+`NEXT_PUBLIC_API_BASE_URL` is the browser-accessible NestJS URL for Google
+sign-in, document requests, uploads, and chat. Next.js embeds it at build time.
+`API_BASE_URL` is server-only and is used by Next.js to verify the admin session
+with NestJS. Restart the development server after changing either value.
 
-For Compose, set `NEXT_PUBLIC_API_BASE_URL` in the root `.env` and recreate `fe`.
-Set `CORS_ORIGINS` on NestJS (comma-separated origins, without trailing slashes)
-to allow the frontend. Defaults are `http://localhost:3000` and
-`http://127.0.0.1:3000`; Compose passes the root `.env` setting to NestJS.
+For Compose, set `NEXT_PUBLIC_API_BASE_URL` in the root `.env` and recreate
+`fe`. Compose defaults the server URL to `http://be-node:3001` and accepts a
+`COMPOSE_API_BASE_URL` override. Use the same public hostname and scheme for
+the portal, API, and Google callback so requests share NestJS's host-only
+session cookie. The local URLs use `localhost` with ports 3000 and 3001.
+Include the frontend origin in `CORS_ORIGINS` on NestJS (comma-separated
+origins, without trailing slashes).
 
-## Upload behavior
+## Admin portal
 
-NestJS requires an admin session and its CSRF token for PDF uploads. Until the
-admin portal is wired, use the authorized Bruno request described in the
-[Node upload instructions](../be-node/README.md#pdf-uploads).
+Open [the admin portal](http://localhost:3000/admin) and sign in with an
+allowlisted Google account. See the [Node admin setup](../be-node/README.md#pdf-uploads)
+for Google callback and allowlist configuration.
+
+Upload one PDF at a time, up to 100 MB. The browser sends multipart field
+`file` directly to NestJS with the admin session cookie and CSRF token.
+After NestJS confirms receipt, the portal refreshes the list to show the
+original filename and stored upload date in UTC. If the refresh fails, use
+**Retry document list**. The PDF becomes searchable after the worker indexes it.
 
 ## Chat behavior
 

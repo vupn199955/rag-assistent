@@ -7,7 +7,6 @@ import ChatWorkspace from "./chat-workspace";
 
 const api = vi.hoisted(() => ({ createSession: vi.fn(), listSessions: vi.fn(), listMessages: vi.fn(), streamMessage: vi.fn() }));
 vi.mock("@/lib/chat", async (original) => ({ ...await original<typeof import("../lib/chat")>(), ...api }));
-vi.mock("./upload-form", () => ({ default: () => null }));
 const session = { id: "session-1", title: "Saved question", createdAt: "2026-12-11T00:00:00Z", updatedAt: "2026-12-11T00:00:00Z" };
 const source = { id: "S1", documentId: "document", filename: "Policy.pdf", page: 2, chunkIndex: 0, excerpt: "Evidence from the PDF." };
 let container: HTMLDivElement;
@@ -47,6 +46,12 @@ async function question(text: string) {
 }
 
 describe("chat workspace", () => {
+  it("keeps PDF upload controls out of chat", async () => {
+    await render();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(container.textContent).not.toContain("Upload a PDF");
+  });
+
   it("restores selected history and displays partial status without sources or citations", async () => {
     localStorage.setItem("rag-assistant.selected-session", session.id);
     api.listMessages.mockResolvedValue({ items: [{ id: "answer", sessionId: session.id, role: "assistant", content: "Result [S1] and unknown [S99] <img src=x>", status: "interrupted", sources: [source], createdAt: session.createdAt, position: 1, requestId: "request" }], nextCursor: null });
